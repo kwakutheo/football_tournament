@@ -11,13 +11,29 @@
   box-sizing: border-box;
 }
 
+html {
+  scroll-behavior: smooth;
+  -webkit-text-size-adjust: 100%;
+}
+
 body {
   margin: 0;
   min-height: 100vh;
+  min-height: 100dvh;
   background: #f7f8f7;
+  overflow-x: clip;
 }
 
 button,
 a {
   -webkit-tap-highlight-color: transparent;
+}
+
+:focus-visible {
+  outline: 2px solid #2c996d;
+  outline-offset: 2px;
+}
+
+.overflow-x-auto {
+  -webkit-overflow-scrolling: touch;
 }

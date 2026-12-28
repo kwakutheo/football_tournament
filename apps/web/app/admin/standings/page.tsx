@@ -134,43 +134,65 @@ export default function StandingsPage() {
                 {!response || response.standings.length === 0 ? (
                   <div className="p-6 text-sm text-slate-500">Add teams to this competition to start the table.</div>
                 ) : (
-                  <div className="overflow-x-auto">
-                    <table className="w-full min-w-[760px] text-left text-sm">
-                      <thead className="bg-slate-50 text-[10px] font-bold uppercase tracking-[0.14em] text-slate-400">
-                        <tr>
-                          <th className="px-6 py-4">Pos</th>
-                          <th className="px-4 py-4">Team</th>
-                          <th className="px-3 py-4 text-center">P</th>
-                          <th className="px-3 py-4 text-center">W</th>
-                          <th className="px-3 py-4 text-center">D</th>
-                          <th className="px-3 py-4 text-center">L</th>
-                          <th className="px-3 py-4 text-center">GF</th>
-                          <th className="px-3 py-4 text-center">GA</th>
-                          <th className="px-3 py-4 text-center">GD</th>
-                          <th className="px-6 py-4 text-center">Pts</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-slate-100">
-                        {response.standings.map((row) => (
-                          <tr className={row.requiresCommitteeDecision ? 'bg-amber-50/70' : ''} key={row.teamId}>
-                            <td className="px-6 py-5 font-bold text-pitch-900">{ordinal(row.rank)}</td>
-                            <td className="px-4 py-5">
-                              <div><p className="font-bold text-pitch-950">{row.teamName}</p><p className="mt-0.5 text-xs text-slate-400">{row.suburbName}</p></div>
-                              {row.requiresCommitteeDecision && <p className="mt-2 inline-flex items-center gap-1 text-xs font-semibold text-amber-700"><AlertTriangle size={13} />Committee decision required</p>}
-                            </td>
-                            <td className="px-3 py-5 text-center text-slate-600">{row.played}</td>
-                            <td className="px-3 py-5 text-center text-slate-600">{row.wins}</td>
-                            <td className="px-3 py-5 text-center text-slate-600">{row.draws}</td>
-                            <td className="px-3 py-5 text-center text-slate-600">{row.losses}</td>
-                            <td className="px-3 py-5 text-center text-slate-600">{row.goalsFor}</td>
-                            <td className="px-3 py-5 text-center text-slate-600">{row.goalsAgainst}</td>
-                            <td className="px-3 py-5 text-center font-semibold text-slate-700">{row.goalDifference > 0 ? `+${row.goalDifference}` : row.goalDifference}</td>
-                            <td className="px-6 py-5 text-center text-base font-extrabold text-pitch-950">{row.points}</td>
+                  <>
+                    <div className="divide-y divide-slate-100 md:hidden">
+                      {response.standings.map((row) => (
+                        <div className={`flex items-center gap-3 p-4 ${row.requiresCommitteeDecision ? 'bg-amber-50/70' : ''}`} key={row.teamId}>
+                          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-pitch-50 text-xs font-bold text-pitch-900">{ordinal(row.rank)}</span>
+                          <div className="min-w-0 flex-1">
+                            <p className="truncate font-bold text-pitch-950">{row.teamName}</p>
+                            <p className="truncate text-xs text-slate-400">{row.suburbName}</p>
+                            <p className="mt-1.5 text-[11px] font-medium text-slate-500">
+                              P {row.played} · W {row.wins} · D {row.draws} · L {row.losses} · GF {row.goalsFor} · GA {row.goalsAgainst} · GD {row.goalDifference > 0 ? `+${row.goalDifference}` : row.goalDifference}
+                            </p>
+                            {row.requiresCommitteeDecision && <p className="mt-1.5 inline-flex items-center gap-1 text-xs font-semibold text-amber-700"><AlertTriangle size={13} />Committee decision required</p>}
+                          </div>
+                          <div className="shrink-0 text-right">
+                            <p className="text-xl font-extrabold leading-none text-pitch-950">{row.points}</p>
+                            <p className="mt-1 text-[10px] font-bold uppercase tracking-[0.1em] text-slate-400">pts</p>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+
+                    <div className="hidden overflow-x-auto md:block">
+                      <table className="w-full min-w-[760px] text-left text-sm">
+                        <thead className="bg-slate-50 text-[10px] font-bold uppercase tracking-[0.14em] text-slate-400">
+                          <tr>
+                            <th className="sticky left-0 bg-slate-50 px-6 py-4">Pos</th>
+                            <th className="px-4 py-4">Team</th>
+                            <th className="px-3 py-4 text-center">P</th>
+                            <th className="px-3 py-4 text-center">W</th>
+                            <th className="px-3 py-4 text-center">D</th>
+                            <th className="px-3 py-4 text-center">L</th>
+                            <th className="px-3 py-4 text-center">GF</th>
+                            <th className="px-3 py-4 text-center">GA</th>
+                            <th className="px-3 py-4 text-center">GD</th>
+                            <th className="px-6 py-4 text-center">Pts</th>
                           </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100">
+                          {response.standings.map((row) => (
+                            <tr className={row.requiresCommitteeDecision ? 'bg-amber-50/70' : ''} key={row.teamId}>
+                              <td className={`sticky left-0 px-6 py-5 font-bold text-pitch-900 ${row.requiresCommitteeDecision ? 'bg-amber-50/70' : 'bg-white'}`}>{ordinal(row.rank)}</td>
+                              <td className="px-4 py-5">
+                                <div><p className="font-bold text-pitch-950">{row.teamName}</p><p className="mt-0.5 text-xs text-slate-400">{row.suburbName}</p></div>
+                                {row.requiresCommitteeDecision && <p className="mt-2 inline-flex items-center gap-1 text-xs font-semibold text-amber-700"><AlertTriangle size={13} />Committee decision required</p>}
+                              </td>
+                              <td className="px-3 py-5 text-center text-slate-600">{row.played}</td>
+                              <td className="px-3 py-5 text-center text-slate-600">{row.wins}</td>
+                              <td className="px-3 py-5 text-center text-slate-600">{row.draws}</td>
+                              <td className="px-3 py-5 text-center text-slate-600">{row.losses}</td>
+                              <td className="px-3 py-5 text-center text-slate-600">{row.goalsFor}</td>
+                              <td className="px-3 py-5 text-center text-slate-600">{row.goalsAgainst}</td>
+                              <td className="px-3 py-5 text-center font-semibold text-slate-700">{row.goalDifference > 0 ? `+${row.goalDifference}` : row.goalDifference}</td>
+                              <td className="px-6 py-5 text-center text-base font-extrabold text-pitch-950">{row.points}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </>
                 )}
               </section>
             );

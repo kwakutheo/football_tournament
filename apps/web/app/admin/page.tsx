@@ -30,6 +30,7 @@ interface Fixture {
 interface Tournament {
   id: string;
   name: string;
+  seasonLabel?: string | null;
   competitions: Competition[];
 }
 
@@ -121,27 +122,27 @@ export default function AdminDashboardPage() {
   });
 
   return (
-    <div className="space-y-8">
+    <div className="space-y-6 sm:space-y-8">
       <section className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
-        <div>
-          <p className="text-sm font-semibold text-coral">2026 tournament season</p>
-          <h2 className="mt-2 text-3xl font-bold tracking-tight text-pitch-950 sm:text-4xl">A clear view of matchday.</h2>
-          <p className="mt-3 max-w-2xl text-sm leading-6 text-slate-500">Manage the official Otwetiri fixtures, results, and competition records from one focused workspace.</p>
+        <div className="min-w-0">
+          <p className="text-sm font-semibold text-coral">{tournament?.seasonLabel ? `${tournament.seasonLabel} season` : 'Tournament season'}</p>
+          <h2 className="mt-2 text-2xl font-bold tracking-tight text-pitch-950 sm:text-4xl">A clear view of matchday.</h2>
+          <p className="mt-2.5 max-w-2xl text-sm leading-6 text-slate-500 sm:mt-3">Manage the official Otwetiri fixtures, results, and competition records from one focused workspace.</p>
         </div>
-        <div className="flex flex-wrap gap-3">
-          <Link className="inline-flex items-center justify-center gap-2 rounded-xl bg-pitch-900 px-4 py-3 text-sm font-semibold text-white shadow-lg shadow-pitch-900/15 transition hover:bg-pitch-800" href="/admin/setup">
+        <div className="flex flex-wrap gap-2.5 sm:gap-3">
+          <Link className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-pitch-900 px-4 py-2.5 text-sm font-semibold text-white shadow-lg shadow-pitch-900/15 transition hover:bg-pitch-800 sm:w-auto" href="/admin/setup">
             Tournament setup <ArrowUpRight size={16} />
           </Link>
-          <Link className="inline-flex items-center justify-center gap-2 rounded-xl border border-pitch-900/15 px-4 py-3 text-sm font-semibold text-pitch-900 transition hover:bg-white" href="/admin/fixtures">
+          <Link className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-2 rounded-xl border border-pitch-900/15 bg-white/60 px-4 py-2.5 text-sm font-semibold text-pitch-900 transition hover:bg-white sm:flex-none" href="/admin/fixtures">
             Fixtures <CalendarDays size={16} />
           </Link>
-          <Link className="inline-flex items-center justify-center gap-2 rounded-xl border border-pitch-900/15 px-4 py-3 text-sm font-semibold text-pitch-900 transition hover:bg-white" href="/admin/standings">
+          <Link className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-2 rounded-xl border border-pitch-900/15 bg-white/60 px-4 py-2.5 text-sm font-semibold text-pitch-900 transition hover:bg-white sm:flex-none" href="/admin/standings">
             League tables <BarChart3 size={16} />
           </Link>
         </div>
       </section>
 
-      <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <section className="grid grid-cols-1 gap-3 sm:grid-cols-2 sm:gap-4 xl:grid-cols-4">
         <StatCard label="Competitions" value={String(competitions.length).padStart(2, '0')} detail="Junior and Senior" icon={Trophy} tone="green" />
         <StatCard label="Participating teams" value={String(teamCount).padStart(2, '0')} detail="Teams currently configured" icon={Flag} tone="orange" />
         <StatCard label="Official fixtures" value={String(fixtureCount).padStart(2, '0')} detail="Generated from confirmed ballots" icon={CalendarDays} tone="blue" />
@@ -149,21 +150,21 @@ export default function AdminDashboardPage() {
       </section>
 
       <section className="grid gap-6 xl:grid-cols-[1.35fr_1fr]">
-        <div className="rounded-2xl border border-slate-200/80 bg-white p-6 shadow-soft">
-          <div className="flex items-center justify-between">
-            <div>
+        <div className="min-w-0 rounded-2xl border border-slate-200/80 bg-white p-5 shadow-soft sm:p-6">
+          <div className="flex items-center justify-between gap-3">
+            <div className="min-w-0">
               <p className="text-xs font-bold uppercase tracking-[0.16em] text-slate-400">Competition setup</p>
-              <h3 className="mt-2 text-xl font-bold text-pitch-950">Two competitions, one control room</h3>
+              <h3 className="mt-2 text-lg font-bold text-pitch-950 sm:text-xl">Two competitions, one control room</h3>
             </div>
-            <Trophy className="text-coral" size={22} />
+            <Trophy className="shrink-0 text-coral" size={22} />
           </div>
           <div className="mt-6 grid gap-4 sm:grid-cols-2">
             {competitionCards.map((competition) => (
-              <div className="rounded-2xl border border-slate-200 p-5" key={competition.name}>
+              <div className="rounded-2xl border border-slate-200 p-4 sm:p-5" key={competition.name}>
                 <div className={`h-2 w-12 rounded-full ${competition.color}`} />
-                <p className="mt-5 text-lg font-bold text-pitch-950">{competition.name}</p>
+                <p className="mt-4 text-lg font-bold text-pitch-950 sm:mt-5">{competition.name}</p>
                 <p className="mt-1 text-sm text-slate-400">{competition.age}</p>
-                <div className="mt-6 flex justify-between border-t border-slate-100 pt-4 text-xs font-semibold text-slate-500">
+                <div className="mt-5 flex justify-between gap-2 border-t border-slate-100 pt-4 text-xs font-semibold text-slate-500 sm:mt-6">
                   <span>{competition.teams}</span>
                   <span>{competition.matches}</span>
                 </div>
@@ -171,29 +172,29 @@ export default function AdminDashboardPage() {
             ))}
           </div>
         </div>
-        <div className="rounded-2xl bg-pitch-900 p-6 text-white shadow-soft">
+        <div className="min-w-0 rounded-2xl bg-pitch-900 p-5 text-white shadow-soft sm:p-6">
           <div className="flex items-center gap-3">
-            <div className="rounded-xl bg-white/10 p-3 text-coral"><CheckCircle2 size={20} /></div>
-            <div>
+            <div className="shrink-0 rounded-xl bg-white/10 p-3 text-coral"><CheckCircle2 size={20} /></div>
+            <div className="min-w-0">
               <p className="text-xs font-bold uppercase tracking-[0.16em] text-white/45">Tournament control status</p>
-              <h3 className="mt-1 text-xl font-bold">{tournament ? tournament.name : 'Ready for tournament setup'}</h3>
+              <h3 className="mt-1 break-words text-lg font-bold sm:text-xl">{tournament ? tournament.name : 'Ready for tournament setup'}</h3>
             </div>
           </div>
-          <p className="mt-6 text-sm leading-6 text-white/60">{statusDescription}</p>
-          <div className="mt-8 rounded-xl border border-white/10 bg-white/5 p-4">
-            <div className="flex items-center justify-between text-sm">
+          <p className="mt-5 text-sm leading-6 text-white/60 sm:mt-6">{statusDescription}</p>
+          <div className="mt-6 rounded-xl border border-white/10 bg-white/5 p-4 sm:mt-8">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
               <span className="font-semibold">{statusLabel}</span>
               <span className="text-coral">{approvedResultCount}/{fixtureCount} results approved</span>
             </div>
             <div className="mt-3 h-2 overflow-hidden rounded-full bg-white/10"><div className="h-full rounded-full bg-coral transition-all" style={{ width: `${approvedProgress}%` }} /></div>
-            <div className="mt-5 grid grid-cols-3 gap-3 border-t border-white/10 pt-4 text-xs">
+            <div className="mt-5 grid grid-cols-2 gap-3 border-t border-white/10 pt-4 text-xs sm:grid-cols-3">
               <div><p className="text-white/45">Teams</p><p className="mt-1 font-bold">{teamCount}/{expectedTeamCount}</p></div>
               <div><p className="text-white/45">Fixtures</p><p className="mt-1 font-bold">{publishedFixtureCount}/{fixtureCount} published</p></div>
-              <div><p className="text-white/45">Matchday</p><p className="mt-1 font-bold">{liveFixtureCount} live · {completedFixtureCount} done</p></div>
+              <div className="col-span-2 sm:col-span-1"><p className="text-white/45">Matchday</p><p className="mt-1 font-bold">{liveFixtureCount} live · {completedFixtureCount} done</p></div>
             </div>
             <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-white/10 pt-4 text-xs">
               <span className="text-white/45">Next: {nextFixture ? fixtureSummary(nextFixture) : 'No upcoming match'}</span>
-              <Link className="font-bold text-coral hover:text-white" href={nextAction.href}>{nextAction.label} →</Link>
+              <Link className="whitespace-nowrap font-bold text-coral hover:text-white" href={nextAction.href}>{nextAction.label} →</Link>
             </div>
           </div>
         </div>

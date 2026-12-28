@@ -152,15 +152,112 @@ export default function LiveMatchdayPage() {
 
   return (
     <div className="space-y-6">
-      <section><Link className="inline-flex items-center gap-2 text-sm font-semibold text-pitch-700" href="/admin/fixtures"><ArrowLeft size={16} />Back to fixtures</Link><p className="mt-6 text-sm font-semibold text-coral">Matchday operations</p><h2 className="mt-2 text-3xl font-bold tracking-tight text-pitch-950">Lineups and live events.</h2><p className="mt-3 max-w-3xl text-sm leading-6 text-slate-500">Use this field-friendly console to save the match-day squad, start the match, and record goals, assists, cards, substitutions, goalkeeper saves, penalties, and injuries.</p></section>
+      <section>
+        <Link className="inline-flex min-h-[40px] items-center gap-2 text-sm font-semibold text-pitch-700" href="/admin/fixtures"><ArrowLeft size={16} className="shrink-0" />Back to fixtures</Link>
+        <p className="mt-4 text-sm font-semibold text-coral sm:mt-6">Matchday operations</p>
+        <h2 className="mt-2 text-2xl font-bold tracking-tight text-pitch-950 sm:text-3xl">Lineups and live events.</h2>
+        <p className="mt-2.5 max-w-3xl text-sm leading-6 text-slate-500 sm:mt-3">Use this field-friendly console to save the match-day squad, start the match, and record goals, assists, cards, substitutions, goalkeeper saves, penalties, and injuries.</p>
+      </section>
       {message && <p className="rounded-xl bg-emerald-50 px-4 py-3 text-sm font-medium text-emerald-700">{message}</p>}
       {error && <p className="rounded-xl bg-red-50 px-4 py-3 text-sm font-medium text-red-700">{error}</p>}
       {!canManageMatch && <p className="rounded-xl bg-blue-50 px-4 py-3 text-sm font-medium text-blue-700">Live reporter mode: you can submit field events, but lineups, match start, and corrections are controlled by match officials.</p>}
-      <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-soft"><label className="text-xs font-bold uppercase tracking-[0.12em] text-slate-400">Select fixture<select className="mt-2 w-full rounded-xl border border-slate-200 px-3 py-3 text-sm font-semibold text-pitch-950" value={selectedFixtureId} onChange={(event) => { const id = event.target.value; setSelectedFixtureId(id); const token = getStoredAuthToken(); if (token) void loadFixture(id, token); }}>{fixtures.map((fixture) => <option key={fixture.id} value={fixture.id}>{fixture.code} · Match {fixture.matchNumber} · {fixture.homeTeam.name} vs {fixture.awayTeam.name}</option>)}</select></label></section>
+      <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-soft">
+        <label className="text-xs font-bold uppercase tracking-[0.12em] text-slate-400">Select fixture
+          <select className="mt-2 min-h-[46px] w-full rounded-xl border border-slate-200 bg-white px-3 py-3 text-sm font-semibold text-pitch-950" value={selectedFixtureId} onChange={(event) => { const id = event.target.value; setSelectedFixtureId(id); const token = getStoredAuthToken(); if (token) void loadFixture(id, token); }}>
+            {fixtures.map((fixture) => <option key={fixture.id} value={fixture.id}>{fixture.code} · Match {fixture.matchNumber} · {fixture.homeTeam.name} vs {fixture.awayTeam.name}</option>)}
+          </select>
+        </label>
+      </section>
       {matchday && selectedFixture && <>
-        <section className="rounded-2xl bg-pitch-900 p-5 text-white shadow-soft sm:p-7"><div className="flex flex-col justify-between gap-5 sm:flex-row sm:items-center"><div><p className="text-xs font-bold uppercase tracking-[0.15em] text-coral">{selectedFixture.code} · Match {selectedFixture.matchNumber} · {matchday.status.replaceAll('_', ' ')}</p><div className="mt-4 flex items-center gap-3 text-xl font-bold sm:text-3xl"><span>{matchday.homeTeam.name}</span><span className="text-white/40">{matchday.result?.homeGoals ?? 0} — {matchday.result?.awayGoals ?? 0}</span><span>{matchday.awayTeam.name}</span></div></div><Activity className="text-coral" size={28} /></div>{canManageMatch && <div className="mt-5 flex flex-wrap gap-3"><button className="inline-flex items-center gap-2 rounded-xl bg-coral px-4 py-2.5 text-sm font-bold text-pitch-950 disabled:opacity-50" disabled={busy || matchday.status === 'IN_PROGRESS' || matchday.status === 'COMPLETED'} onClick={() => void saveLineup()} type="button"><Save size={16} />Save lineup</button><button className="inline-flex items-center gap-2 rounded-xl border border-white/20 px-4 py-2.5 text-sm font-bold text-white disabled:opacity-40" disabled={busy || matchday.status === 'IN_PROGRESS' || matchday.status === 'COMPLETED'} onClick={() => void startMatch()} type="button"><Play size={16} />Start match</button></div>}</section>
-        <section className="grid gap-6 lg:grid-cols-2">{[matchday.homeTeam, matchday.awayTeam].map((team) => <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-soft" key={team.id}><div className="flex items-center justify-between"><div><p className="text-xs font-bold uppercase tracking-[0.14em] text-coral">{team.suburbName}</p><h3 className="mt-1 text-xl font-bold text-pitch-950">{team.name}</h3></div><span className="text-xs text-slate-400">{teamPlayers(team.id).filter((item) => lineupDraft[item.player.id]).length} selected</span></div><div className="mt-4 space-y-2">{teamPlayers(team.id).map((registration) => { const entry = lineupDraft[registration.player.id]; return <div className="flex items-center gap-3 rounded-xl bg-slate-50 p-3" key={registration.player.id}><input checked={Boolean(entry)} disabled={!canManageMatch || matchday.status === 'IN_PROGRESS' || matchday.status === 'COMPLETED'} onChange={() => togglePlayer(registration)} type="checkbox" /><div className="min-w-0 flex-1"><p className="truncate text-sm font-semibold text-pitch-950">{registration.player.fullName}</p>{entry && <div className="mt-2 flex flex-wrap gap-2"><select className="rounded-lg border border-slate-200 px-2 py-1 text-xs" disabled={!canManageMatch || matchday.status === 'IN_PROGRESS'} value={entry.role} onChange={(event) => setLineupDraft((current) => ({ ...current, [registration.player.id]: { ...entry, role: event.target.value as LineupRole } }))}><option value="STARTER">Starter</option><option value="SUBSTITUTE">Substitute</option></select><label className="flex items-center gap-1 text-xs text-slate-500"><input checked={entry.isCaptain} disabled={!canManageMatch || matchday.status === 'IN_PROGRESS'} onChange={(event) => setLineupDraft((current) => ({ ...current, [registration.player.id]: { ...entry, isCaptain: event.target.checked } }))} type="checkbox" />Captain</label><label className="flex items-center gap-1 text-xs text-slate-500"><input checked={entry.isGoalkeeper} disabled={!canManageMatch || matchday.status === 'IN_PROGRESS'} onChange={(event) => setLineupDraft((current) => ({ ...current, [registration.player.id]: { ...entry, isGoalkeeper: event.target.checked } }))} type="checkbox" />Goalkeeper</label></div>}</div></div>; })}{teamPlayers(team.id).length === 0 && <p className="text-sm text-slate-400">No active players registered.</p>}</div></div>)}</section>
-        {matchday.status === 'IN_PROGRESS' && <section className="rounded-2xl border border-coral/40 bg-white p-5 shadow-soft"><div className="flex items-center gap-3"><Activity className="text-coral" size={20} /><div><p className="text-xs font-bold uppercase tracking-[0.14em] text-coral">Live event entry</p><h3 className="mt-1 text-xl font-bold text-pitch-950">Record what happens on the field.</h3></div></div><div className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-3"><select className="rounded-xl border border-slate-200 px-3 py-2.5 text-sm" value={eventDraft.type} onChange={(event) => setEventDraft({ ...eventDraft, type: event.target.value as EventType, playerId: '', relatedPlayerId: '' })}>{eventTypes.map((type) => <option key={type.value} value={type.value}>{type.label}</option>)}</select><select className="rounded-xl border border-slate-200 px-3 py-2.5 text-sm" value={eventDraft.teamId} onChange={(event) => setEventDraft({ ...eventDraft, teamId: event.target.value, playerId: '', relatedPlayerId: '' })}><option value="">Select team</option><option value={matchday.homeTeam.id}>{matchday.homeTeam.name}</option><option value={matchday.awayTeam.id}>{matchday.awayTeam.name}</option></select><input className="rounded-xl border border-slate-200 px-3 py-2.5 text-sm" min="0" max="130" placeholder="Minute" type="number" value={eventDraft.minute} onChange={(event) => setEventDraft({ ...eventDraft, minute: event.target.value })} /><select className="rounded-xl border border-slate-200 px-3 py-2.5 text-sm" value={eventDraft.playerId} onChange={(event) => setEventDraft({ ...eventDraft, playerId: event.target.value })}><option value="">Select player</option>{eventPlayers.map((registration) => <option key={registration.player.id} value={registration.player.id}>{registration.player.fullName}</option>)}</select>{(eventDraft.type === 'SUBSTITUTION' || eventDraft.type === 'GOAL') && <select className="rounded-xl border border-slate-200 px-3 py-2.5 text-sm" value={eventDraft.relatedPlayerId} onChange={(event) => setEventDraft({ ...eventDraft, relatedPlayerId: event.target.value })}><option value="">{eventDraft.type === 'GOAL' ? 'Assist (optional)' : 'Player leaving'}</option>{selectedTeamPlayers.filter((registration) => registration.player.id !== eventDraft.playerId).map((registration) => <option key={registration.player.id} value={registration.player.id}>{registration.player.fullName}</option>)}</select>}<input className="rounded-xl border border-slate-200 px-3 py-2.5 text-sm" placeholder="Optional note" value={eventDraft.notes} onChange={(event) => setEventDraft({ ...eventDraft, notes: event.target.value })} /></div><button className="mt-4 rounded-xl bg-pitch-900 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-50" disabled={busy || !eventDraft.teamId || !eventDraft.playerId} onClick={() => void addEvent()} type="button">Record event</button><div className="mt-6 space-y-2">{matchday.events.map((event) => <div className="flex items-center gap-3 rounded-xl bg-slate-50 p-3 text-sm" key={event.id}><span className="w-12 font-bold text-coral">{event.minute}'</span><div className="min-w-0 flex-1"><p className="font-semibold text-pitch-950">{eventLabels[event.type]} · {event.player?.fullName}</p><p className="text-xs text-slate-500">{event.team.name}{event.relatedPlayer ? ` · ${event.relatedPlayer.fullName}` : ''}{event.notes ? ` · ${event.notes}` : ''}</p></div>{canManageMatch && <button className="rounded-lg p-2 text-slate-400 hover:bg-red-50 hover:text-red-600" disabled={busy} onClick={() => void removeEvent(event.id)} type="button" aria-label="Remove event"><Trash2 size={16} /></button>}</div>)}{matchday.events.length === 0 && <p className="text-sm text-slate-400">No live events recorded yet.</p>}</div></section>}
+        <section className="rounded-2xl bg-pitch-900 p-4 text-white shadow-soft sm:p-7">
+          <div className="flex items-start justify-between gap-3">
+            <p className="text-xs font-bold uppercase tracking-[0.15em] text-coral">{selectedFixture.code} · Match {selectedFixture.matchNumber} · {matchday.status.replaceAll('_', ' ')}</p>
+            <Activity className="shrink-0 text-coral" size={24} />
+          </div>
+          <div className="mt-4 grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 text-center sm:flex sm:flex-wrap sm:items-center sm:justify-start sm:gap-4 sm:text-left">
+            <span className="break-words text-base font-bold sm:text-3xl">{matchday.homeTeam.name}</span>
+            <span className="whitespace-nowrap rounded-xl bg-white/10 px-3 py-1.5 text-xl font-bold text-coral sm:bg-transparent sm:p-0 sm:text-3xl sm:text-white/50">{matchday.result?.homeGoals ?? 0} – {matchday.result?.awayGoals ?? 0}</span>
+            <span className="break-words text-base font-bold sm:text-3xl">{matchday.awayTeam.name}</span>
+          </div>
+          {canManageMatch && (
+            <div className="mt-5 flex flex-col gap-2.5 sm:flex-row sm:flex-wrap sm:gap-3">
+              <button className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-coral px-4 py-2.5 text-sm font-bold text-pitch-950 transition disabled:opacity-50 sm:w-auto" disabled={busy || matchday.status === 'IN_PROGRESS' || matchday.status === 'COMPLETED'} onClick={() => void saveLineup()} type="button"><Save size={16} />Save lineup</button>
+              <button className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl border border-white/20 px-4 py-2.5 text-sm font-bold text-white transition disabled:opacity-40 sm:w-auto" disabled={busy || matchday.status === 'IN_PROGRESS' || matchday.status === 'COMPLETED'} onClick={() => void startMatch()} type="button"><Play size={16} />Start match</button>
+            </div>
+          )}
+        </section>
+
+        <section className="grid gap-5 lg:grid-cols-2 lg:gap-6">
+          {[matchday.homeTeam, matchday.awayTeam].map((team) => (
+            <div className="min-w-0 rounded-2xl border border-slate-200 bg-white p-4 shadow-soft sm:p-5" key={team.id}>
+              <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <p className="text-xs font-bold uppercase tracking-[0.14em] text-coral">{team.suburbName}</p>
+                  <h3 className="mt-1 break-words text-lg font-bold text-pitch-950 sm:text-xl">{team.name}</h3>
+                </div>
+                <span className="shrink-0 rounded-full bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-500">{teamPlayers(team.id).filter((item) => lineupDraft[item.player.id]).length} selected</span>
+              </div>
+              <div className="mt-4 space-y-2">
+                {teamPlayers(team.id).map((registration) => {
+                  const entry = lineupDraft[registration.player.id];
+                  return (
+                    <div className="flex min-h-[48px] items-start gap-3 rounded-xl bg-slate-50 p-3" key={registration.player.id}>
+                      <input className="mt-0.5 h-5 w-5 shrink-0 rounded accent-pitch-800" checked={Boolean(entry)} disabled={!canManageMatch || matchday.status === 'IN_PROGRESS' || matchday.status === 'COMPLETED'} onChange={() => togglePlayer(registration)} type="checkbox" />
+                      <div className="min-w-0 flex-1">
+                        <p className="break-words text-sm font-semibold text-pitch-950">{registration.player.fullName}</p>
+                        {entry && (
+                          <div className="mt-2.5 flex flex-wrap items-center gap-2">
+                            <select className="min-h-[38px] rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium" disabled={!canManageMatch || matchday.status === 'IN_PROGRESS'} value={entry.role} onChange={(event) => setLineupDraft((current) => ({ ...current, [registration.player.id]: { ...entry, role: event.target.value as LineupRole } }))}>
+                              <option value="STARTER">Starter</option>
+                              <option value="SUBSTITUTE">Substitute</option>
+                            </select>
+                            <label className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-600"><input className="h-4 w-4 accent-pitch-800" checked={entry.isCaptain} disabled={!canManageMatch || matchday.status === 'IN_PROGRESS'} onChange={(event) => setLineupDraft((current) => ({ ...current, [registration.player.id]: { ...entry, isCaptain: event.target.checked } }))} type="checkbox" />Captain</label>
+                            <label className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-600"><input className="h-4 w-4 accent-pitch-800" checked={entry.isGoalkeeper} disabled={!canManageMatch || matchday.status === 'IN_PROGRESS'} onChange={(event) => setLineupDraft((current) => ({ ...current, [registration.player.id]: { ...entry, isGoalkeeper: event.target.checked } }))} type="checkbox" />Goalkeeper</label>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+                {teamPlayers(team.id).length === 0 && <p className="text-sm text-slate-400">No active players registered.</p>}
+              </div>
+            </div>
+          ))}
+        </section>
+
+        {matchday.status === 'IN_PROGRESS' && (
+          <section className="rounded-2xl border border-coral/40 bg-white p-4 shadow-soft sm:p-5">
+            <div className="flex items-center gap-3">
+              <Activity className="shrink-0 text-coral" size={20} />
+              <div className="min-w-0">
+                <p className="text-xs font-bold uppercase tracking-[0.14em] text-coral">Live event entry</p>
+                <h3 className="mt-1 text-lg font-bold text-pitch-950 sm:text-xl">Record what happens on the field.</h3>
+              </div>
+            </div>
+            <div className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              <select className="min-h-[44px] rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm" value={eventDraft.type} onChange={(event) => setEventDraft({ ...eventDraft, type: event.target.value as EventType, playerId: '', relatedPlayerId: '' })}>{eventTypes.map((type) => <option key={type.value} value={type.value}>{type.label}</option>)}</select>
+              <select className="min-h-[44px] rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm" value={eventDraft.teamId} onChange={(event) => setEventDraft({ ...eventDraft, teamId: event.target.value, playerId: '', relatedPlayerId: '' })}><option value="">Select team</option><option value={matchday.homeTeam.id}>{matchday.homeTeam.name}</option><option value={matchday.awayTeam.id}>{matchday.awayTeam.name}</option></select>
+              <input className="min-h-[44px] rounded-xl border border-slate-200 px-3 py-2.5 text-sm" min="0" max="130" placeholder="Minute" type="number" value={eventDraft.minute} onChange={(event) => setEventDraft({ ...eventDraft, minute: event.target.value })} />
+              <select className="min-h-[44px] rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm" value={eventDraft.playerId} onChange={(event) => setEventDraft({ ...eventDraft, playerId: event.target.value })}><option value="">Select player</option>{eventPlayers.map((registration) => <option key={registration.player.id} value={registration.player.id}>{registration.player.fullName}</option>)}</select>
+              {(eventDraft.type === 'SUBSTITUTION' || eventDraft.type === 'GOAL') && <select className="min-h-[44px] rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm" value={eventDraft.relatedPlayerId} onChange={(event) => setEventDraft({ ...eventDraft, relatedPlayerId: event.target.value })}><option value="">{eventDraft.type === 'GOAL' ? 'Assist (optional)' : 'Player leaving'}</option>{selectedTeamPlayers.filter((registration) => registration.player.id !== eventDraft.playerId).map((registration) => <option key={registration.player.id} value={registration.player.id}>{registration.player.fullName}</option>)}</select>}
+              <input className="min-h-[44px] rounded-xl border border-slate-200 px-3 py-2.5 text-sm" placeholder="Optional note" value={eventDraft.notes} onChange={(event) => setEventDraft({ ...eventDraft, notes: event.target.value })} />
+            </div>
+            <button className="mt-4 min-h-[46px] w-full rounded-xl bg-pitch-900 px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-pitch-800 disabled:opacity-50 sm:w-auto" disabled={busy || !eventDraft.teamId || !eventDraft.playerId} onClick={() => void addEvent()} type="button">Record event</button>
+            <div className="mt-6 space-y-2">
+              {matchday.events.map((event) => (
+                <div className="flex items-start gap-3 rounded-xl bg-slate-50 p-3 text-sm" key={event.id}>
+                  <span className="w-11 shrink-0 font-bold text-coral">{event.minute}&apos;</span>
+                  <div className="min-w-0 flex-1">
+                    <p className="break-words font-semibold text-pitch-950">{eventLabels[event.type]} · {event.player?.fullName}</p>
+                    <p className="break-words text-xs text-slate-500">{event.team.name}{event.relatedPlayer ? ` · ${event.relatedPlayer.fullName}` : ''}{event.notes ? ` · ${event.notes}` : ''}</p>
+                  </div>
+                  {canManageMatch && <button className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-slate-400 transition hover:bg-red-50 hover:text-red-600" disabled={busy} onClick={() => void removeEvent(event.id)} type="button" aria-label="Remove event"><Trash2 size={16} /></button>}
+                </div>
+              ))}
+              {matchday.events.length === 0 && <p className="text-sm text-slate-400">No live events recorded yet.</p>}
+            </div>
+          </section>
+        )}
       </>}
     </div>
   );
