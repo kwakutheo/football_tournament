@@ -1,0 +1,316 @@
+import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
+import { PrismaService } from '../database/prisma.service';
+import { CorrectResultDto } from './dto/correct-result.dto';
+import { CreateResultDto } from './dto/create-result.dto';
+import { RejectResultDto } from './dto/reject-result.dto';
+import { UpdateResultDto } from './dto/update-result.dto';
+import { PlayerStatisticsService } from '../players/player-statistics.service';
+
+const resultInclude = {
+  fixture: {
+    include: {
+      homeTeam: true,
+      awayTeam: true,
+      competition: true
+    }
+  },
+  submittedBy: true,
+  approvedBy: true
+} as const;
+
+type ResultSnapshot = Prisma.InputJsonObject;
+
+@Injectable()
+export class ResultsService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly playerStatisticsService: PlayerStatisticsService
+  ) {}
+
+  async create(fixtureId: string, dto: CreateResultDto, userId: string) {
+    const fixture = await this.prisma.fixture.findUnique({ where: { id: fixtureId }, include: { result: true } });
+    if (!fixture) {
+      throw new NotFoundException('Fixture not found');
+    }
+    if (fixture.status === 'CANCELLED') {
+      throw new ConflictException('A result cannot be entered for a cancelled fixture');
+    }
+    if (fixture.result) {
+      throw new ConflictException('This fixture already has a result record');
+    }
+
+    return this.prisma.$transaction(async (transaction) => {
+      const result = await transaction.matchResult.create({
+        data: {
+          fixtureId,
+          homeGoals: dto.homeGoals,
+          awayGoals: dto.awayGoals,
+          referee: dto.referee.trim(),
+          assistantReferees: dto.assistantReferees?.trim() || null,
+          remarks: dto.remarks?.trim() || null
+        },
+        include: resultInclude
+      });
+      const newData = this.snapshot(result);
+      await this.recordHistory(transaction, result.id, 'CREATED', null, newData, userId);
+      await transaction.auditLog.create({
+        data: {
+          userId,
+          action: 'RESULT_CREATED',
+          entityType: 'MATCH_RESULT',
+          entityId: result.id,
+          newValues: newData
+        }
+      });
+      return result;
+    });
+  }
+
+  async update(resultId: string, dto: UpdateResultDto, userId: string) {
+    const existing = await this.getResult(resultId);
+    if (existing.status === 'APPROVED') {
+      throw new ConflictException('Approved results require the correction workflow');
+    }
+    if (existing.status === 'SUBMITTED') {
+      throw new ConflictException('Submitted results cannot be edited until an administrator reviews them');
+    }
+
+    const data: Prisma.MatchResultUpdateInput = {};
+    if ('homeGoals' in dto) data.homeGoals = dto.homeGoals ?? null;
+    if ('awayGoals' in dto) data.awayGoals = dto.awayGoals ?? null;
+    if ('referee' in dto) data.referee = dto.referee?.trim() || null;
+    if ('assistantReferees' in dto) data.assistantReferees = dto.assistantReferees?.trim() || null;
+    if ('remarks' in dto) data.remarks = dto.remarks?.trim() || null;
+    if (Object.keys(data).length === 0) {
+      throw new BadRequestException('At least one result field must be provided');
+    }
+
+    return this.prisma.$transaction(async (transaction) => {
+      const updated = await transaction.matchResult.update({
+        where: { id: resultId },
+        data,
+        include: resultInclude
+      });
+      const previousData = this.snapshot(existing);
+      const newData = this.snapshot(updated);
+      await this.recordHistory(transaction, resultId, 'UPDATED', previousData, newData, userId);
+      await transaction.auditLog.create({
+        data: {
+          userId,
+          action: 'RESULT_UPDATED',
+          entityType: 'MATCH_RESULT',
+          entityId: resultId,
+          oldValues: previousData,
+          newValues: newData
+        }
+      });
+      return updated;
+    });
+  }
+
+  async submit(resultId: string, userId: string) {
+    const existing = await this.getResult(resultId);
+    if (!['NOT_SUBMITTED', 'REJECTED'].includes(existing.status)) {
+      throw new ConflictException('Only new or rejected results can be submitted');
+    }
+    this.ensureResultComplete(existing);
+    await this.playerStatisticsService.ensureComplete(existing.id, existing.homeGoals, existing.awayGoals);
+    if (existing.fixture.status === 'CANCELLED') {
+      throw new ConflictException('A result cannot be submitted for a cancelled fixture');
+    }
+
+    return this.prisma.$transaction(async (transaction) => {
+      const submitted = await transaction.matchResult.update({
+        where: { id: resultId },
+        data: {
+          status: 'SUBMITTED',
+          submittedById: userId,
+          submittedAt: new Date(),
+          approvedById: null,
+          approvedAt: null
+        },
+        include: resultInclude
+      });
+      await transaction.fixture.update({ where: { id: existing.fixtureId }, data: { status: 'AWAITING_RESULT' } });
+      const previousData = this.snapshot(existing);
+      const newData = this.snapshot(submitted);
+      await this.recordHistory(transaction, resultId, 'SUBMITTED', previousData, newData, userId);
+      await transaction.auditLog.create({
+        data: {
+          userId,
+          action: 'RESULT_SUBMITTED',
+          entityType: 'MATCH_RESULT',
+          entityId: resultId,
+          oldValues: previousData,
+          newValues: newData
+        }
+      });
+      return submitted;
+    });
+  }
+
+  async approve(resultId: string, userId: string) {
+    const existing = await this.getResult(resultId);
+    if (existing.status !== 'SUBMITTED') {
+      throw new ConflictException('Only submitted results can be approved');
+    }
+    this.ensureResultComplete(existing);
+    await this.playerStatisticsService.ensureComplete(existing.id, existing.homeGoals, existing.awayGoals);
+
+    return this.prisma.$transaction(async (transaction) => {
+      const approved = await transaction.matchResult.update({
+        where: { id: resultId },
+        data: { status: 'APPROVED', approvedById: userId, approvedAt: new Date() },
+        include: resultInclude
+      });
+      await transaction.fixture.update({ where: { id: existing.fixtureId }, data: { status: 'COMPLETED' } });
+      await this.playerStatisticsService.confirmMotm(transaction, existing.fixtureId, userId);
+      const previousData = this.snapshot(existing);
+      const newData = this.snapshot(approved);
+      await this.recordHistory(transaction, resultId, 'APPROVED', previousData, newData, userId);
+      await transaction.auditLog.create({
+        data: {
+          userId,
+          action: 'RESULT_APPROVED',
+          entityType: 'MATCH_RESULT',
+          entityId: resultId,
+          oldValues: previousData,
+          newValues: newData
+        }
+      });
+      return approved;
+    });
+  }
+
+  async reject(resultId: string, dto: RejectResultDto, userId: string) {
+    const existing = await this.getResult(resultId);
+    if (existing.status !== 'SUBMITTED') {
+      throw new ConflictException('Only submitted results can be rejected');
+    }
+
+    return this.prisma.$transaction(async (transaction) => {
+      const rejected = await transaction.matchResult.update({
+        where: { id: resultId },
+        data: { status: 'REJECTED', approvedById: null, approvedAt: null },
+        include: resultInclude
+      });
+      const previousData = this.snapshot(existing);
+      const newData = this.snapshot(rejected);
+      await this.recordHistory(transaction, resultId, 'REJECTED', previousData, newData, userId, dto.reason.trim());
+      await transaction.auditLog.create({
+        data: {
+          userId,
+          action: 'RESULT_REJECTED',
+          entityType: 'MATCH_RESULT',
+          entityId: resultId,
+          reason: dto.reason.trim(),
+          oldValues: previousData,
+          newValues: newData
+        }
+      });
+      return rejected;
+    });
+  }
+
+  async correct(resultId: string, dto: CorrectResultDto, userId: string) {
+    const existing = await this.getResult(resultId);
+    if (existing.status !== 'APPROVED') {
+      throw new ConflictException('Only approved results can use the correction workflow');
+    }
+
+    return this.prisma.$transaction(async (transaction) => {
+      const corrected = await transaction.matchResult.update({
+        where: { id: resultId },
+        data: {
+          homeGoals: dto.homeGoals,
+          awayGoals: dto.awayGoals,
+          referee: dto.referee.trim(),
+          assistantReferees: dto.assistantReferees.trim() || null,
+          remarks: dto.remarks.trim() || null,
+          status: 'APPROVED',
+          approvedById: userId,
+          approvedAt: new Date()
+        },
+        include: resultInclude
+      });
+      const previousData = this.snapshot(existing);
+      const newData = this.snapshot(corrected);
+      await this.recordHistory(transaction, resultId, 'CORRECTED', previousData, newData, userId, dto.reason.trim());
+      await transaction.auditLog.create({
+        data: {
+          userId,
+          action: 'RESULT_CORRECTED',
+          entityType: 'MATCH_RESULT',
+          entityId: resultId,
+          reason: dto.reason.trim(),
+          oldValues: previousData,
+          newValues: newData
+        }
+      });
+      return corrected;
+    });
+  }
+
+  async history(resultId: string) {
+    await this.getResult(resultId);
+    return this.prisma.resultHistory.findMany({
+      where: { matchResultId: resultId },
+      include: { performedBy: { select: { id: true, username: true, fullName: true } } },
+      orderBy: { performedAt: 'asc' }
+    });
+  }
+
+  private async getResult(resultId: string) {
+    const result = await this.prisma.matchResult.findUnique({ where: { id: resultId }, include: resultInclude });
+    if (!result) {
+      throw new NotFoundException('Result not found');
+    }
+    return result;
+  }
+
+  private ensureResultComplete(result: { homeGoals: number | null; awayGoals: number | null; referee: string | null }): void {
+    if (result.homeGoals === null || result.awayGoals === null || !result.referee?.trim()) {
+      throw new BadRequestException('Home goals, away goals, and referee are required before submission');
+    }
+  }
+
+  private snapshot(result: {
+    homeGoals: number | null;
+    awayGoals: number | null;
+    referee: string | null;
+    assistantReferees: string | null;
+    remarks: string | null;
+    status: string;
+  }): ResultSnapshot {
+    return {
+      homeGoals: result.homeGoals,
+      awayGoals: result.awayGoals,
+      referee: result.referee,
+      assistantReferees: result.assistantReferees,
+      remarks: result.remarks,
+      status: result.status
+    };
+  }
+
+  private async recordHistory(
+    transaction: Prisma.TransactionClient,
+    resultId: string,
+    action: string,
+    previousData: ResultSnapshot | null,
+    newData: ResultSnapshot,
+    userId: string,
+    reason?: string
+  ): Promise<void> {
+    await transaction.resultHistory.create({
+      data: {
+        matchResultId: resultId,
+        action,
+        previousData: previousData ?? undefined,
+        newData,
+        reason,
+        performedById: userId
+      }
+    });
+  }
+}

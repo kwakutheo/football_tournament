@@ -1,0 +1,272 @@
+import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
+import { PrismaService } from '../database/prisma.service';
+import { CreatePlayerDto } from './dto/create-player.dto';
+import { DecideAwardDto } from './dto/decide-award.dto';
+import { RegisterPlayerDto } from './dto/register-player.dto';
+import { UpdatePlayerRegistrationDto } from './dto/update-player-registration.dto';
+import { ensureOutsidePlayerLimit, ensureSameSuburb } from './player.rules';
+
+const registrationInclude = {
+  player: true,
+  team: true,
+  competition: true,
+  registeredBy: { select: { id: true, username: true, fullName: true } }
+} as const;
+
+@Injectable()
+export class PlayersService {
+  constructor(private readonly prisma: PrismaService) {}
+
+  async findByCompetition(competitionId: string) {
+    await this.ensureCompetition(competitionId);
+    return this.prisma.playerRegistration.findMany({
+      where: { competitionId },
+      include: registrationInclude,
+      orderBy: [{ team: { name: 'asc' } }, { player: { fullName: 'asc' } }]
+    });
+  }
+
+  async createAndRegister(teamId: string, dto: CreatePlayerDto, userId: string) {
+    return this.prisma.$transaction(async (transaction) => {
+      const team = await this.getTeam(transaction, teamId);
+      const player = await transaction.player.create({
+        data: {
+          fullName: dto.fullName.trim(),
+          isOutsideOtwetiri: dto.isOutsideOtwetiri
+        }
+      });
+      return this.registerInTransaction(transaction, team, player.id, userId);
+    });
+  }
+
+  async registerExisting(teamId: string, dto: RegisterPlayerDto, userId: string) {
+    return this.prisma.$transaction(async (transaction) => {
+      const team = await this.getTeam(transaction, teamId);
+      const player = await transaction.player.findUnique({ where: { id: dto.playerId } });
+      if (!player) {
+        throw new NotFoundException('Player not found');
+      }
+      return this.registerInTransaction(transaction, team, player.id, userId);
+    });
+  }
+
+  async updateRegistration(registrationId: string, dto: UpdatePlayerRegistrationDto, userId: string) {
+    return this.prisma.$transaction(async (transaction) => {
+      const existing = await transaction.playerRegistration.findUnique({
+        where: { id: registrationId },
+        include: { player: true, team: true }
+      });
+      if (!existing) {
+        throw new NotFoundException('Player registration not found');
+      }
+      if (existing.status === dto.status) {
+        return existing;
+      }
+
+      if (dto.status === 'ACTIVE') {
+        const activeRegistrations = await transaction.playerRegistration.findMany({
+          where: { playerId: existing.playerId, id: { not: registrationId } },
+          include: { team: { select: { suburbName: true } } }
+        });
+        try {
+          ensureSameSuburb(existing.team.suburbName, activeRegistrations.map((registration) => registration.team));
+          const outsideCount = await transaction.playerRegistration.count({
+            where: {
+              teamId: existing.teamId,
+              status: 'ACTIVE',
+              id: { not: registrationId },
+              player: { isOutsideOtwetiri: true }
+            }
+          });
+          ensureOutsidePlayerLimit(existing.player.isOutsideOtwetiri, outsideCount);
+        } catch (error) {
+          throw new ConflictException(error instanceof Error ? error.message : 'Player eligibility rules failed');
+        }
+      }
+
+      const updated = await transaction.playerRegistration.update({
+        where: { id: registrationId },
+        data: { status: dto.status },
+        include: registrationInclude
+      });
+      await transaction.auditLog.create({
+        data: {
+          userId,
+          action: dto.status === 'ACTIVE' ? 'PLAYER_REGISTERED' : 'PLAYER_REGISTRATION_DEACTIVATED',
+          entityType: 'PLAYER_REGISTRATION',
+          entityId: registrationId,
+          oldValues: { status: existing.status },
+          newValues: { status: updated.status }
+        }
+      });
+      return updated;
+    });
+  }
+
+  async findOne(playerId: string) {
+    const player = await this.prisma.player.findUnique({
+      where: { id: playerId },
+      include: {
+        registrations: {
+          include: { team: true, competition: true },
+          orderBy: { createdAt: 'asc' }
+        },
+        matchStats: {
+          include: {
+            team: true,
+            fixture: { include: { competition: true, result: true, motmAward: true } }
+          },
+          orderBy: { createdAt: 'desc' }
+        },
+        motmAwards: {
+          where: { status: 'CONFIRMED' },
+          include: { fixture: { include: { competition: true } }, history: true },
+          orderBy: { createdAt: 'desc' }
+        },
+        tournamentAwards: {
+          include: { competition: true, decidedBy: { select: { username: true, fullName: true } } },
+          orderBy: { decidedAt: 'desc' }
+        }
+      }
+    });
+    if (!player) {
+      throw new NotFoundException('Player not found');
+    }
+    return player;
+  }
+
+  async awardsByCompetition(competitionId: string) {
+    await this.ensureCompetition(competitionId);
+    return this.prisma.tournamentAward.findMany({
+      where: { competitionId },
+      include: { player: true, decidedBy: { select: { username: true, fullName: true } } },
+      orderBy: { awardType: 'asc' }
+    });
+  }
+
+  async decideAward(competitionId: string, dto: DecideAwardDto, userId: string) {
+    await this.ensureCompetition(competitionId);
+    const registration = await this.prisma.playerRegistration.findFirst({
+      where: { competitionId, playerId: dto.playerId },
+      include: { player: true }
+    });
+    if (!registration) {
+      throw new ConflictException('The selected player is not registered in this competition');
+    }
+
+    return this.prisma.$transaction(async (transaction) => {
+      const award = await transaction.tournamentAward.upsert({
+        where: { competitionId_awardType: { competitionId, awardType: dto.awardType } },
+        create: {
+          competitionId,
+          playerId: dto.playerId,
+          awardType: dto.awardType,
+          decisionReason: dto.decisionReason.trim(),
+          decidedById: userId
+        },
+        update: {
+          playerId: dto.playerId,
+          decisionReason: dto.decisionReason.trim(),
+          decidedById: userId,
+          decidedAt: new Date()
+        },
+        include: { player: true, decidedBy: { select: { username: true, fullName: true } } }
+      });
+      await transaction.auditLog.create({
+        data: {
+          userId,
+          action: 'TOURNAMENT_AWARD_DECIDED',
+          entityType: 'TOURNAMENT_AWARD',
+          entityId: award.id,
+          newValues: {
+            competitionId,
+            playerId: dto.playerId,
+            awardType: dto.awardType,
+            decisionReason: dto.decisionReason.trim()
+          }
+        }
+      });
+      return award;
+    });
+  }
+
+  private async registerInTransaction(
+    transaction: Prisma.TransactionClient,
+    team: { id: string; competitionId: string; suburbName: string },
+    playerId: string,
+    userId: string
+  ) {
+    const player = await transaction.player.findUnique({ where: { id: playerId } });
+    if (!player) {
+      throw new NotFoundException('Player not found');
+    }
+
+    const existing = await transaction.playerRegistration.findUnique({
+      where: { playerId_competitionId: { playerId, competitionId: team.competitionId } }
+    });
+    if (existing?.status === 'ACTIVE') {
+      throw new ConflictException('This player is already registered in the competition');
+    }
+
+    const activeRegistrations = await transaction.playerRegistration.findMany({
+      where: { playerId, id: existing ? { not: existing.id } : undefined },
+      include: { team: { select: { suburbName: true } } }
+    });
+    try {
+      ensureSameSuburb(team.suburbName, activeRegistrations.map((registration) => registration.team));
+      const outsideCount = await transaction.playerRegistration.count({
+        where: {
+          teamId: team.id,
+          status: 'ACTIVE',
+          player: { isOutsideOtwetiri: true }
+        }
+      });
+      ensureOutsidePlayerLimit(player.isOutsideOtwetiri, outsideCount);
+    } catch (error) {
+      throw new ConflictException(error instanceof Error ? error.message : 'Player eligibility rules failed');
+    }
+
+    const registration = existing
+      ? await transaction.playerRegistration.update({
+          where: { id: existing.id },
+          data: { teamId: team.id, status: 'ACTIVE', registeredById: userId },
+          include: registrationInclude
+        })
+      : await transaction.playerRegistration.create({
+          data: {
+            playerId,
+            teamId: team.id,
+            competitionId: team.competitionId,
+            registeredById: userId
+          },
+          include: registrationInclude
+        });
+
+    await transaction.auditLog.create({
+      data: {
+        userId,
+        action: 'PLAYER_REGISTERED',
+        entityType: 'PLAYER_REGISTRATION',
+        entityId: registration.id,
+        newValues: { playerId, teamId: team.id, competitionId: team.competitionId }
+      }
+    });
+    return registration;
+  }
+
+  private async getTeam(transaction: Prisma.TransactionClient, teamId: string) {
+    const team = await transaction.team.findUnique({ where: { id: teamId } });
+    if (!team) {
+      throw new NotFoundException('Team not found');
+    }
+    return team;
+  }
+
+  private async ensureCompetition(competitionId: string): Promise<void> {
+    const competition = await this.prisma.competition.findUnique({ where: { id: competitionId } });
+    if (!competition) {
+      throw new NotFoundException('Competition not found');
+    }
+  }
+}

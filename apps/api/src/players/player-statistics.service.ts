@@ -1,0 +1,290 @@
+import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
+import { PrismaService } from '../database/prisma.service';
+import { CorrectPlayerStatsDto } from './dto/correct-player-stats.dto';
+import { MatchStatEntryDto } from './dto/match-stat-entry.dto';
+import { SavePlayerStatsDto } from './dto/save-player-stats.dto';
+
+@Injectable()
+export class PlayerStatisticsService {
+  constructor(private readonly prisma: PrismaService) {}
+
+  async getForResult(resultId: string) {
+    const result = await this.prisma.matchResult.findUnique({ where: { id: resultId } });
+    if (!result) {
+      throw new NotFoundException('Result not found');
+    }
+    return this.prisma.playerMatchStat.findMany({
+      where: { fixture: { result: { id: resultId } } },
+      include: { player: true, team: true },
+      orderBy: { createdAt: 'asc' }
+    }).then(async (stats) => ({
+      resultId,
+      stats,
+      motm: await this.prisma.motmAward.findUnique({
+        where: { fixtureId: result.fixtureId },
+        include: {
+          player: true,
+          history: { include: { performedBy: { select: { username: true, fullName: true } } }, orderBy: { performedAt: 'asc' } }
+        }
+      })
+    }));
+  }
+
+  async saveForResult(resultId: string, dto: SavePlayerStatsDto, userId: string) {
+    const result = await this.loadResult(resultId);
+    if (!['NOT_SUBMITTED', 'REJECTED'].includes(result.status)) {
+      throw new ConflictException('Player statistics can only be saved for a new or rejected result');
+    }
+    const prepared = await this.prepareEntries(result, dto);
+    await this.replaceStats(result, prepared.entries, dto.motmPlayerId, userId, 'SAVED');
+    return this.getForResult(resultId);
+  }
+
+  async correctForResult(resultId: string, dto: CorrectPlayerStatsDto, userId: string) {
+    const result = await this.loadResult(resultId);
+    if (result.status !== 'APPROVED') {
+      throw new ConflictException('Only approved results can use the player-statistics correction workflow');
+    }
+    const prepared = await this.prepareEntries(result, dto);
+    await this.replaceStats(result, prepared.entries, dto.motmPlayerId, userId, 'CORRECTED', dto.reason.trim());
+    return this.getForResult(resultId);
+  }
+
+  async ensureComplete(resultId: string, homeGoals: number | null, awayGoals: number | null): Promise<void> {
+    if (homeGoals === null || awayGoals === null) {
+      throw new BadRequestException('Home goals and away goals are required before player statistics can be submitted');
+    }
+    const result = await this.loadResult(resultId);
+    const stats = await this.prisma.playerMatchStat.findMany({ where: { fixtureId: result.fixtureId } });
+    const motm = await this.prisma.motmAward.findUnique({ where: { fixtureId: result.fixtureId } });
+    if (stats.length === 0 || !motm) {
+      throw new BadRequestException('Player statistics and a Man of the Match selection are required before submission');
+    }
+    this.ensureGoalsMatch(result.fixture.homeTeamId, result.fixture.awayTeamId, stats, homeGoals, awayGoals);
+    const motmStat = stats.find((stat) => stat.playerId === motm.playerId);
+    if (!motmStat?.appeared) {
+      throw new BadRequestException('The Man of the Match must be a participating player');
+    }
+  }
+
+  async confirmMotm(transaction: Prisma.TransactionClient, fixtureId: string, userId: string): Promise<void> {
+    const motm = await transaction.motmAward.findUnique({ where: { fixtureId } });
+    if (!motm) {
+      throw new BadRequestException('A Man of the Match selection is required before approval');
+    }
+    if (motm.status === 'CONFIRMED') {
+      return;
+    }
+    const confirmedAt = new Date();
+    await transaction.motmAward.update({
+      where: { id: motm.id },
+      data: { status: 'CONFIRMED', confirmedById: userId, confirmedAt }
+    });
+    await transaction.motmHistory.create({
+      data: {
+        motmAwardId: motm.id,
+        action: 'CONFIRMED',
+        previousData: { status: motm.status, playerId: motm.playerId },
+        newData: { status: 'CONFIRMED', playerId: motm.playerId },
+        performedById: userId
+      }
+    });
+  }
+
+  async competitionStatistics(competitionId: string, publishedOnly = false) {
+    const competition = await this.prisma.competition.findUnique({ where: { id: competitionId } });
+    if (!competition) {
+      throw new NotFoundException('Competition not found');
+    }
+    const stats = await this.prisma.playerMatchStat.findMany({
+      where: { fixture: { competitionId, isPublished: publishedOnly ? true : undefined, result: { status: 'APPROVED' } } },
+      include: {
+        player: true,
+        fixture: { include: { motmAward: true } }
+      }
+    });
+    const confirmedStats = stats.filter((stat) => stat.fixture.motmAward?.status === 'CONFIRMED');
+    const grouped = new Map<string, {
+      player: typeof confirmedStats[number]['player'];
+      appearances: number;
+      minutesPlayed: number;
+      goals: number;
+      assists: number;
+      yellowCards: number;
+      redCards: number;
+      saves: number;
+      goalsConceded: number;
+      cleanSheets: number;
+      motmCount: number;
+    }>();
+    for (const stat of confirmedStats) {
+      const current = grouped.get(stat.playerId) ?? {
+        player: stat.player,
+        appearances: 0,
+        minutesPlayed: 0,
+        goals: 0,
+        assists: 0,
+        yellowCards: 0,
+        redCards: 0,
+        saves: 0,
+        goalsConceded: 0,
+        cleanSheets: 0,
+        motmCount: 0
+      };
+      current.appearances += stat.appeared ? 1 : 0;
+      current.minutesPlayed += stat.minutesPlayed;
+      current.goals += stat.goals;
+      current.assists += stat.assists;
+      current.yellowCards += stat.yellowCards;
+      current.redCards += stat.redCards;
+      current.saves += stat.saves;
+      current.goalsConceded += stat.goalsConceded;
+      current.cleanSheets += stat.cleanSheet && stat.appeared ? 1 : 0;
+      current.motmCount += stat.fixture.motmAward?.playerId === stat.playerId ? 1 : 0;
+      grouped.set(stat.playerId, current);
+    }
+    return [...grouped.entries()]
+      .map(([playerId, values]) => ({ playerId, ...values }))
+      .sort((left, right) => right.goals - left.goals || right.motmCount - left.motmCount || left.player.fullName.localeCompare(right.player.fullName));
+  }
+
+  private async replaceStats(
+    result: Awaited<ReturnType<PlayerStatisticsService['loadResult']>>,
+    entries: Array<MatchStatEntryDto & { teamId: string }>,
+    motmPlayerId: string,
+    userId: string,
+    action: 'SAVED' | 'CORRECTED',
+    reason?: string
+  ): Promise<void> {
+    await this.prisma.$transaction(async (transaction) => {
+      const existingMotm = await transaction.motmAward.findUnique({ where: { fixtureId: result.fixtureId } });
+      await transaction.playerMatchStat.deleteMany({ where: { fixtureId: result.fixtureId } });
+      await transaction.playerMatchStat.createMany({
+        data: entries.map((entry) => ({
+          fixtureId: result.fixtureId,
+          playerId: entry.playerId,
+          teamId: entry.teamId,
+          appeared: entry.appeared,
+          minutesPlayed: entry.minutesPlayed,
+          goals: entry.goals,
+          assists: entry.assists,
+          yellowCards: entry.yellowCards,
+          redCards: entry.redCards,
+          saves: entry.saves,
+          goalsConceded: entry.goalsConceded,
+          cleanSheet: entry.cleanSheet
+        }))
+      });
+      const motm = await transaction.motmAward.upsert({
+        where: { fixtureId: result.fixtureId },
+        create: {
+          fixtureId: result.fixtureId,
+          playerId: motmPlayerId,
+          status: action === 'CORRECTED' ? 'CONFIRMED' : 'SELECTED',
+          selectedById: userId,
+          confirmedById: action === 'CORRECTED' ? userId : null,
+          confirmedAt: action === 'CORRECTED' ? new Date() : null
+        },
+        update: {
+          playerId: motmPlayerId,
+          status: action === 'CORRECTED' ? 'CONFIRMED' : 'SELECTED',
+          selectedById: userId,
+          confirmedById: action === 'CORRECTED' ? userId : null,
+          confirmedAt: action === 'CORRECTED' ? new Date() : null
+        }
+      });
+      await transaction.motmHistory.create({
+        data: {
+          motmAwardId: motm.id,
+          action,
+          previousData: existingMotm ? { playerId: existingMotm.playerId, status: existingMotm.status } : undefined,
+          newData: { playerId: motmPlayerId, status: motm.status },
+          reason,
+          performedById: userId
+        }
+      });
+      await transaction.auditLog.create({
+        data: {
+          userId,
+          action: action === 'CORRECTED' ? 'PLAYER_STATS_CORRECTED' : 'PLAYER_STATS_SAVED',
+          entityType: 'MATCH_RESULT',
+          entityId: result.id,
+          reason,
+          newValues: { fixtureId: result.fixtureId, playerCount: entries.length, motmPlayerId }
+        }
+      });
+    });
+  }
+
+  private async prepareEntries(
+    result: Awaited<ReturnType<PlayerStatisticsService['loadResult']>>,
+    dto: SavePlayerStatsDto
+  ): Promise<{ entries: Array<MatchStatEntryDto & { teamId: string }> }> {
+    const playerIds = dto.entries.map((entry) => entry.playerId);
+    if (new Set(playerIds).size !== playerIds.length) {
+      throw new BadRequestException('Each player can appear only once in a match-statistics submission');
+    }
+    const registrations = await this.prisma.playerRegistration.findMany({
+      where: {
+        competitionId: result.fixture.competitionId,
+        status: 'ACTIVE',
+        playerId: { in: playerIds }
+      },
+      include: { team: true }
+    });
+    const teamIds = new Set([result.fixture.homeTeamId, result.fixture.awayTeamId]);
+    const registrationByPlayer = new Map(
+      registrations.filter((registration) => teamIds.has(registration.teamId)).map((registration) => [registration.playerId, registration])
+    );
+    if (registrationByPlayer.size !== playerIds.length) {
+      throw new BadRequestException('Every recorded player must be actively registered to one of the participating teams');
+    }
+    const entries = dto.entries.map((entry) => {
+      if (!entry.appeared && (entry.minutesPlayed > 0 || entry.goals > 0 || entry.assists > 0 || entry.saves > 0 || entry.goalsConceded > 0 || entry.cleanSheet)) {
+        throw new BadRequestException('A player who did not appear cannot have appearance statistics');
+      }
+      return { ...entry, teamId: registrationByPlayer.get(entry.playerId)!.teamId };
+    });
+    const motmEntry = entries.find((entry) => entry.playerId === dto.motmPlayerId);
+    if (!motmEntry?.appeared) {
+      throw new BadRequestException('The Man of the Match must be selected from participating players');
+    }
+    if (!entries.some((entry) => entry.appeared)) {
+      throw new BadRequestException('At least one player must be marked as appearing in the match');
+    }
+    this.ensureGoalsMatch(
+      result.fixture.homeTeamId,
+      result.fixture.awayTeamId,
+      entries,
+      result.homeGoals ?? 0,
+      result.awayGoals ?? 0
+    );
+    return { entries };
+  }
+
+  private ensureGoalsMatch(
+    homeTeamId: string,
+    awayTeamId: string,
+    stats: Array<{ teamId: string; goals: number }>,
+    homeGoals: number,
+    awayGoals: number
+  ): void {
+    const homeTotal = stats.filter((stat) => stat.teamId === homeTeamId).reduce((total, stat) => total + stat.goals, 0);
+    const awayTotal = stats.filter((stat) => stat.teamId === awayTeamId).reduce((total, stat) => total + stat.goals, 0);
+    if (homeTotal !== homeGoals || awayTotal !== awayGoals) {
+      throw new BadRequestException('Player goals must add up exactly to the recorded full-time score');
+    }
+  }
+
+  private async loadResult(resultId: string) {
+    const result = await this.prisma.matchResult.findUnique({
+      where: { id: resultId },
+      include: { fixture: { include: { homeTeam: true, awayTeam: true, competition: true } } }
+    });
+    if (!result) {
+      throw new NotFoundException('Result not found');
+    }
+    return result;
+  }
+}

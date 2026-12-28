@@ -1,0 +1,338 @@
+import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { FixtureStatus, LineupRole, Prisma } from '@prisma/client';
+import { PrismaService } from '../database/prisma.service';
+import { SaveLineupDto } from './dto/save-lineup.dto';
+import { UpdateFixtureDto } from './dto/update-fixture.dto';
+import { buildOfficialFixtures } from './fixture.rules';
+
+const fixtureInclude = {
+  homeTeam: true,
+  awayTeam: true,
+  result: true
+} as const;
+
+@Injectable()
+export class FixturesService {
+  constructor(private readonly prisma: PrismaService) {}
+
+  async findByCompetition(competitionId: string) {
+    await this.ensureCompetition(competitionId);
+    return this.prisma.fixture.findMany({
+      where: { competitionId },
+      include: fixtureInclude,
+      orderBy: { matchNumber: 'asc' }
+    });
+  }
+
+  matchdayTournaments() {
+    return this.prisma.tournament.findMany({
+      orderBy: { createdAt: 'desc' },
+      select: {
+        id: true,
+        name: true,
+        seasonLabel: true,
+        status: true,
+        competitions: {
+          orderBy: { code: 'asc' },
+          select: {
+            id: true,
+            code: true,
+            fixtures: {
+              orderBy: { matchNumber: 'asc' },
+              select: {
+                id: true,
+                competitionId: true,
+                matchNumber: true,
+                status: true,
+                homeTeam: true,
+                awayTeam: true,
+                result: { select: { homeGoals: true, awayGoals: true, status: true } }
+              }
+            }
+          }
+        }
+      }
+    });
+  }
+
+  async generate(competitionId: string, userId: string) {
+    const competition = await this.prisma.competition.findUnique({
+      where: { id: competitionId },
+      include: {
+        teams: true,
+        ballot: { include: { assignments: true } },
+        fixtures: true
+      }
+    });
+
+    if (!competition) {
+      throw new NotFoundException('Competition not found');
+    }
+    if (competition.fixtures.length > 0) {
+      throw new ConflictException('Fixtures have already been generated for this competition');
+    }
+    if (!competition.ballot || competition.ballot.status !== 'CONFIRMED') {
+      throw new ConflictException('The competition ballot must be confirmed before generating fixtures');
+    }
+
+    const assignmentNumbers = new Map(competition.ballot.assignments.map(({ teamId, drawnNumber }) => [teamId, drawnNumber]));
+    const fixtures = buildOfficialFixtures(
+      competition.teams.map((team) => ({ id: team.id, teamNumber: assignmentNumbers.get(team.id) ?? null }))
+    );
+
+    return this.prisma.$transaction(async (transaction) => {
+      await transaction.fixture.createMany({
+        data: fixtures.map((fixture) => ({
+          competitionId,
+          matchNumber: fixture.matchNumber,
+          homeTeamId: fixture.homeTeamId,
+          awayTeamId: fixture.awayTeamId,
+          createdById: userId
+        }))
+      });
+
+      const generated = await transaction.fixture.findMany({
+        where: { competitionId },
+        include: fixtureInclude,
+        orderBy: { matchNumber: 'asc' }
+      });
+
+      await transaction.auditLog.create({
+        data: {
+          userId,
+          action: 'FIXTURES_GENERATED',
+          entityType: 'COMPETITION',
+          entityId: competitionId,
+          newValues: generated as unknown as Prisma.InputJsonValue
+        }
+      });
+
+      return generated;
+    });
+  }
+
+  async findOne(fixtureId: string) {
+    return this.getFixture(fixtureId);
+  }
+
+  async matchday(fixtureId: string) {
+    const fixture = await this.prisma.fixture.findUnique({
+      where: { id: fixtureId },
+      include: {
+        homeTeam: true,
+        awayTeam: true,
+        result: true,
+        lineups: { include: { player: true, team: true }, orderBy: [{ teamId: 'asc' }, { role: 'asc' }, { player: { fullName: 'asc' } }] },
+        events: {
+          include: {
+            team: true,
+            player: true,
+            relatedPlayer: true,
+            createdBy: { select: { id: true, fullName: true, username: true } }
+          },
+          orderBy: [{ minute: 'asc' }, { createdAt: 'asc' }]
+        }
+      }
+    });
+    if (!fixture) {
+      throw new NotFoundException('Fixture not found');
+    }
+    return fixture;
+  }
+
+  async saveLineup(fixtureId: string, dto: SaveLineupDto, userId: string) {
+    const fixture = await this.prisma.fixture.findUnique({ where: { id: fixtureId }, include: { homeTeam: true, awayTeam: true } });
+    if (!fixture) {
+      throw new NotFoundException('Fixture not found');
+    }
+    if (fixture.status === 'COMPLETED' || fixture.status === 'CANCELLED') {
+      throw new ConflictException('The lineup cannot be changed after the match is completed or cancelled');
+    }
+    const playerIds = dto.entries.map((entry) => entry.playerId);
+    if (new Set(playerIds).size !== playerIds.length) {
+      throw new BadRequestException('A player can only appear once in a match lineup');
+    }
+    const teamIds = new Set([fixture.homeTeamId, fixture.awayTeamId]);
+    if (dto.entries.some((entry) => !teamIds.has(entry.teamId))) {
+      throw new BadRequestException('Lineup players must belong to one of the participating teams');
+    }
+    const captainCounts = new Map<string, number>();
+    const starterCounts = new Map<string, number>();
+    for (const entry of dto.entries) {
+      if (entry.isCaptain) captainCounts.set(entry.teamId, (captainCounts.get(entry.teamId) ?? 0) + 1);
+      if (entry.role === LineupRole.STARTER) starterCounts.set(entry.teamId, (starterCounts.get(entry.teamId) ?? 0) + 1);
+    }
+    if ([...captainCounts.values()].some((count) => count > 1)) {
+      throw new BadRequestException('Each team can have only one captain');
+    }
+    if ([...starterCounts.values()].some((count) => count > 11)) {
+      throw new BadRequestException('A team lineup cannot have more than eleven starters');
+    }
+    const registrations = await this.prisma.playerRegistration.findMany({
+      where: { competitionId: fixture.competitionId, status: 'ACTIVE', playerId: { in: playerIds } }
+    });
+    const registrationByPlayer = new Map(registrations.map((registration) => [registration.playerId, registration.teamId]));
+    if (registrations.length !== playerIds.length || dto.entries.some((entry) => registrationByPlayer.get(entry.playerId) !== entry.teamId)) {
+      throw new BadRequestException('Every lineup player must be actively registered to the selected team');
+    }
+
+    await this.prisma.$transaction(async (transaction) => {
+      const previous = await transaction.matchLineup.findMany({ where: { fixtureId } });
+      await transaction.matchLineup.deleteMany({ where: { fixtureId } });
+      await transaction.matchLineup.createMany({
+        data: dto.entries.map((entry) => ({
+          fixtureId,
+          playerId: entry.playerId,
+          teamId: entry.teamId,
+          role: entry.role,
+          isCaptain: entry.isCaptain,
+          isGoalkeeper: entry.isGoalkeeper ?? false,
+          shirtNumber: entry.shirtNumber,
+          createdById: userId
+        }))
+      });
+      const current = await transaction.matchLineup.findMany({ where: { fixtureId } });
+      await transaction.auditLog.create({
+        data: {
+          userId,
+          action: 'LINEUP_SAVED',
+          entityType: 'FIXTURE',
+          entityId: fixtureId,
+          oldValues: previous as unknown as Prisma.InputJsonValue,
+          newValues: current as unknown as Prisma.InputJsonValue
+        }
+      });
+    });
+    return this.matchday(fixtureId);
+  }
+
+  async start(fixtureId: string, userId: string) {
+    const fixture = await this.prisma.fixture.findUnique({ where: { id: fixtureId }, include: { lineups: true, result: true } });
+    if (!fixture) {
+      throw new NotFoundException('Fixture not found');
+    }
+    if (fixture.status === 'CANCELLED' || fixture.status === 'COMPLETED') {
+      throw new ConflictException('This fixture cannot be started');
+    }
+    if (fixture.lineups.length === 0) {
+      throw new ConflictException('Save the match-day lineups before starting the match');
+    }
+    for (const teamId of [fixture.homeTeamId, fixture.awayTeamId]) {
+      const teamLineups = fixture.lineups.filter((lineup) => lineup.teamId === teamId);
+      if (teamLineups.filter((lineup) => lineup.role === LineupRole.STARTER).length !== 11) {
+        throw new ConflictException('Each team must have exactly eleven starters before the match can start');
+      }
+      if (!teamLineups.some((lineup) => lineup.role === LineupRole.STARTER && lineup.isGoalkeeper)) {
+        throw new ConflictException('Each team must have a designated starting goalkeeper before the match can start');
+      }
+    }
+    await this.prisma.$transaction(async (transaction) => {
+      await transaction.fixture.update({ where: { id: fixtureId }, data: { status: FixtureStatus.IN_PROGRESS } });
+      if (!fixture.result) {
+        await transaction.matchResult.create({ data: { fixtureId, homeGoals: 0, awayGoals: 0 } });
+      }
+      await transaction.auditLog.create({
+        data: {
+          userId,
+          action: 'MATCH_STARTED',
+          entityType: 'FIXTURE',
+          entityId: fixtureId,
+          oldValues: { status: fixture.status },
+          newValues: { status: FixtureStatus.IN_PROGRESS }
+        }
+      });
+    });
+    return this.matchday(fixtureId);
+  }
+
+  async update(fixtureId: string, dto: UpdateFixtureDto, userId: string) {
+    const existing = await this.getFixture(fixtureId);
+    const data: Prisma.FixtureUpdateInput = {};
+
+    if ('matchDate' in dto) {
+      data.matchDate = dto.matchDate ? new Date(dto.matchDate) : null;
+    }
+    if ('kickOffTime' in dto) {
+      data.kickOffTime = dto.kickOffTime?.trim() || null;
+    }
+    if ('venue' in dto) {
+      data.venue = dto.venue?.trim() || null;
+    }
+    if (dto.status !== undefined) {
+      data.status = dto.status;
+    }
+    if (Object.keys(data).length === 0) {
+      throw new BadRequestException('At least one fixture field must be provided');
+    }
+
+    return this.prisma.$transaction(async (transaction) => {
+      const updated = await transaction.fixture.update({
+        where: { id: fixtureId },
+        data,
+        include: fixtureInclude
+      });
+      await transaction.auditLog.create({
+        data: {
+          userId,
+          action: existing.isPublished ? 'PUBLISHED_FIXTURE_UPDATED' : 'FIXTURE_UPDATED',
+          entityType: 'FIXTURE',
+          entityId: fixtureId,
+          oldValues: existing as unknown as Prisma.InputJsonValue,
+          newValues: updated as unknown as Prisma.InputJsonValue
+        }
+      });
+      return updated;
+    });
+  }
+
+  async publish(fixtureId: string, userId: string) {
+    const existing = await this.getFixture(fixtureId);
+    if (existing.isPublished) {
+      throw new ConflictException('Fixture is already published');
+    }
+    if (!existing.matchDate || !existing.kickOffTime || !existing.venue?.trim()) {
+      throw new BadRequestException('A fixture needs a date, kick-off time, and venue before publication');
+    }
+
+    return this.prisma.$transaction(async (transaction) => {
+      const published = await transaction.fixture.update({
+        where: { id: fixtureId },
+        data: { isPublished: true },
+        include: fixtureInclude
+      });
+      await transaction.auditLog.create({
+        data: {
+          userId,
+          action: 'FIXTURE_PUBLISHED',
+          entityType: 'FIXTURE',
+          entityId: fixtureId,
+          oldValues: existing as unknown as Prisma.InputJsonValue,
+          newValues: published as unknown as Prisma.InputJsonValue
+        }
+      });
+      return published;
+    });
+  }
+
+  private async getFixture(fixtureId: string) {
+    const fixture = await this.prisma.fixture.findUnique({
+      where: { id: fixtureId },
+      include: {
+        ...fixtureInclude,
+        competition: true,
+        result: true
+      }
+    });
+    if (!fixture) {
+      throw new NotFoundException('Fixture not found');
+    }
+    return fixture;
+  }
+
+  private async ensureCompetition(competitionId: string): Promise<void> {
+    const competition = await this.prisma.competition.findUnique({ where: { id: competitionId } });
+    if (!competition) {
+      throw new NotFoundException('Competition not found');
+    }
+  }
+}
