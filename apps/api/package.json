@@ -10,6 +10,7 @@
     "test:watch": "node --test --watch test/roles.guard.test.js test/health.service.test.js test/ballot.rules.test.js",
     "prisma:generate": "prisma generate",
     "prisma:migrate": "prisma migrate dev",
+    "prisma:migrate:deploy": "prisma migrate deploy",
     "prisma:seed": "prisma db seed",
     "prisma:studio": "prisma studio"
   },

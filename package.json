@@ -13,7 +13,8 @@
     "build": "npm run build --workspace @otwetiri/api && npm run build --workspace @otwetiri/web",
     "test": "npm run test --workspace @otwetiri/api",
     "prisma:generate": "npm run prisma:generate --workspace @otwetiri/api",
-    "prisma:migrate": "npm run prisma:migrate --workspace @otwetiri/api"
+    "prisma:migrate": "npm run prisma:migrate --workspace @otwetiri/api",
+    "prisma:migrate:deploy": "npm run prisma:migrate:deploy --workspace @otwetiri/api"
   },
   "engines": {
     "node": ">=20.0.0"
