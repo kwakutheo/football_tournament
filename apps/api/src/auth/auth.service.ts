@@ -16,8 +16,9 @@ export class AuthService {
   ) {}
 
   async login(dto: LoginDto): Promise<{ accessToken: string; user: AuthenticatedUser }> {
+    const username = dto.username.trim().toLowerCase();
     const user = await this.prisma.user.findUnique({
-      where: { username: dto.username.trim() },
+      where: { username },
       include: { userRoles: { include: { role: true } } }
     });
 

@@ -4,7 +4,7 @@ import { PrismaClient } from '@prisma/client';
 const prisma = new PrismaClient();
 
 async function main(): Promise<void> {
-  const username = process.env.SEED_ADMIN_USERNAME?.trim() || 'tk_admin';
+  const username = process.env.SEED_ADMIN_USERNAME?.trim().toLowerCase() || 'tk_admin';
   const password = process.env.SEED_ADMIN_PASSWORD || 'password123';
   const fullName = process.env.SEED_ADMIN_NAME?.trim() || 'Theophilus Ayebeng';
 
