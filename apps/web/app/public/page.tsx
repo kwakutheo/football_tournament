@@ -124,11 +124,8 @@ export default function PublicCompetitionPage() {
           <div className="grid gap-8 p-5 sm:p-8 lg:grid-cols-[1.15fr_.85fr] lg:items-center lg:p-10">
             <div className="min-w-0">
               <p className="inline-flex items-center gap-2 rounded-full bg-coral/15 px-3 py-1.5 text-[11px] font-bold uppercase tracking-[0.14em] text-coral sm:text-xs"><span className="h-1.5 w-1.5 rounded-full bg-coral" /> Welcome to Otwetiri football</p>
-              <h1 className="mt-4 max-w-3xl text-3xl font-extrabold leading-tight tracking-tight sm:mt-5 sm:text-5xl lg:text-6xl">{tournament.name}</h1>
-              <p className="mt-4 max-w-2xl text-sm leading-6 text-white/65 sm:text-base">{tournament.description || 'Find match times, live scores, results, league tables, and the players making this tournament special.'}</p>
+              <h1 className="mt-4 max-w-3xl text-2xl font-extrabold leading-tight tracking-tight sm:mt-5 sm:text-4xl lg:text-5xl">{tournament.name}</h1>
               <div className="mt-5 flex flex-wrap gap-2 text-xs font-semibold text-white/75 sm:mt-6 sm:text-sm">
-                <span className="inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-white/5 px-3 py-2"><CalendarDays size={15} className="text-coral" /> {seasonLabel}</span>
-                <span className="inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-white/5 px-3 py-2"><MapPin size={15} className="text-coral" /> {tournament.location || 'Otwetiri'}</span>
               </div>
               <div className="mt-6 flex flex-col gap-3 sm:flex-row sm:flex-wrap">
                 <a className="inline-flex min-h-[48px] items-center justify-center gap-2 rounded-xl bg-coral px-5 py-3 text-sm font-bold text-pitch-950 transition hover:bg-orange-300" href="#matches">See the matches <ArrowRight size={16} /></a>
