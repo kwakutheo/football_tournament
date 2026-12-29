@@ -1,4 +1,4 @@
-import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../database/prisma.service';
 import { CreateTeamDto } from './dto/create-team.dto';
 import { UpdateTeamDto } from './dto/update-team.dto';
@@ -56,12 +56,40 @@ export class TeamsService {
       throw new NotFoundException('Team not found');
     }
 
+    const name = dto.name === undefined ? existing.name : dto.name.trim();
+    const suburbName = dto.suburbName === undefined ? existing.suburbName : dto.suburbName.trim();
+    if (name.length < 2 || suburbName.length < 2) {
+      throw new BadRequestException('Team name and suburb must each be at least 2 characters');
+    }
+    if (dto.name === undefined && dto.suburbName === undefined) {
+      throw new BadRequestException('At least one team field must be provided');
+    }
+
+    const ballot = await this.prisma.ballot.findUnique({
+      where: { competitionId: existing.competitionId },
+      select: { status: true }
+    });
+    if (ballot?.status === 'CONFIRMED') {
+      throw new ConflictException('Teams cannot be edited after ballot confirmation');
+    }
+
+    const duplicate = await this.prisma.team.findFirst({
+      where: {
+        competitionId: existing.competitionId,
+        id: { not: teamId },
+        name: { equals: name, mode: 'insensitive' }
+      }
+    });
+    if (duplicate) {
+      throw new ConflictException('A team with this name already exists in the competition');
+    }
+
     const team = await this.prisma.$transaction(async (transaction) => {
       const updated = await transaction.team.update({
         where: { id: teamId },
         data: {
-          name: dto.name?.trim(),
-          suburbName: dto.suburbName?.trim()
+          name,
+          suburbName
         }
       });
       await transaction.auditLog.create({

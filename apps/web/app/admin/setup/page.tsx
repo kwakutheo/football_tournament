@@ -304,16 +304,18 @@ export default function TournamentSetupPage() {
                               <p className="truncate text-xs text-slate-400">{team.suburbName}</p>
                             </div>
                             <div className="flex shrink-0 items-center gap-1.5">
-                              <button
-                                aria-label={`Edit ${team.name}`}
-                                className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-slate-200/80 text-slate-500 transition hover:border-pitch-200 hover:bg-pitch-50 hover:text-pitch-700 disabled:opacity-50"
-                                disabled={saving}
-                                onClick={() => startEditingTeam(team)}
-                                title="Edit team"
-                                type="button"
-                              >
-                                <Pencil size={15} />
-                              </button>
+                              {!ballotConfirmed && (
+                                <button
+                                  aria-label={`Edit ${team.name}`}
+                                  className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-slate-200/80 text-slate-500 transition hover:border-pitch-200 hover:bg-pitch-50 hover:text-pitch-700 disabled:opacity-50"
+                                  disabled={saving}
+                                  onClick={() => startEditingTeam(team)}
+                                  title="Edit team"
+                                  type="button"
+                                >
+                                  <Pencil size={15} />
+                                </button>
+                              )}
                               {!ballotConfirmed && (
                                 <button
                                   aria-label={`Remove ${team.name}`}
