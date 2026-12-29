@@ -10,8 +10,13 @@ async function bootstrap(): Promise<void> {
   const configService = app.get(ConfigService);
 
   app.setGlobalPrefix('api/v1');
+  const allowedOrigins = configService
+    .get<string>('WEB_ORIGIN', 'http://localhost:3002')
+    .split(',')
+    .map((origin) => origin.trim())
+    .filter(Boolean);
   app.enableCors({
-    origin: configService.get<string>('WEB_ORIGIN', 'http://localhost:3002'),
+    origin: allowedOrigins.length === 1 ? allowedOrigins[0] : allowedOrigins,
     credentials: true
   });
   app.useGlobalPipes(new ValidationPipe({
@@ -31,7 +36,7 @@ async function bootstrap(): Promise<void> {
   SwaggerModule.setup('api/docs', app, document);
 
   const port = configService.get<number>('API_PORT', 4002);
-  await app.listen(port);
+  await app.listen(port, '0.0.0.0');
 }
 
 void bootstrap();

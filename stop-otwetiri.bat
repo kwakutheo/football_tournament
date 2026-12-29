@@ -16,6 +16,6 @@ if errorlevel 1 (
   exit /b 1
 )
 
-echo Port cleanup complete. You can run run-otwetiri.bat now.
+echo Port cleanup complete. You can run start-otwetiri.bat now.
 pause
 endlocal

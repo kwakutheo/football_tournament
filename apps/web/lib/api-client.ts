@@ -1,4 +1,4 @@
-const apiBaseUrl = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4002/api/v1';
+const configuredApiBaseUrl = process.env.NEXT_PUBLIC_API_URL;
 
 export interface StoredAuthUser {
   sub: string;
@@ -17,7 +17,11 @@ export interface TournamentOption {
 const selectedTournamentStorageKey = 'otwetiri_tournament_id';
 
 export function getApiBaseUrl(): string {
-  return apiBaseUrl;
+  if (configuredApiBaseUrl) return configuredApiBaseUrl;
+  if (typeof window !== 'undefined') {
+    return `${window.location.protocol}//${window.location.hostname}:4002/api/v1`;
+  }
+  return 'http://localhost:4002/api/v1';
 }
 
 export function getStoredAuthToken(): string | null {
@@ -60,7 +64,7 @@ export function getPublicTournamentId(tournaments: Array<{ id: string; status?: 
 
 export async function apiRequest<T>(path: string, init?: RequestInit, token?: string | null): Promise<T> {
   const authToken = token ?? getStoredAuthToken();
-  const response = await fetch(`${apiBaseUrl}${path}`, {
+  const response = await fetch(`${getApiBaseUrl()}${path}`, {
     ...init,
     headers: {
       'Content-Type': 'application/json',
@@ -78,7 +82,7 @@ export async function apiRequest<T>(path: string, init?: RequestInit, token?: st
 
 export async function downloadApiFile(path: string, filename: string, token?: string | null): Promise<void> {
   const authToken = token ?? getStoredAuthToken();
-  const response = await fetch(`${apiBaseUrl}${path}`, {
+  const response = await fetch(`${getApiBaseUrl()}${path}`, {
     headers: authToken ? { Authorization: `Bearer ${authToken}` } : {}
   });
   if (!response.ok) {
