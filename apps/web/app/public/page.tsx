@@ -1,11 +1,13 @@
 'use client';
 
 import Link from 'next/link';
-import { ArrowLeft, CalendarDays, ChevronRight, Medal, Trophy } from 'lucide-react';
+import { Activity, ArrowRight, CalendarDays, CheckCircle2, Clock3, MapPin, Medal, Radio, Trophy, UsersRound } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { apiRequest, getPublicTournamentId } from '../../lib/api-client';
+import { PublicHeader } from '../../components/public-header';
 
 type CompetitionCode = 'JUNIOR' | 'SENIOR';
+
 interface Team { id: string; name: string; suburbName: string; }
 interface Fixture {
   id: string;
@@ -46,13 +48,32 @@ interface PlayerStat {
 }
 interface Award { id: string; awardType: 'BEST_PLAYER' | 'GOAL_KING' | 'BEST_GOALKEEPER'; player: { id: string; fullName: string }; }
 interface Competition { id: string; name: string; code: CompetitionCode; teams: Team[]; fixtures: Fixture[]; standings: Standing[]; playerStatistics: PlayerStat[]; awards: Award[]; }
-interface Tournament { id: string; name: string; description: string | null; location: string | null; startDate: string | null; endDate: string | null; status: string; competitions: Competition[]; }
+interface Tournament { id: string; name: string; seasonLabel: string | null; description: string | null; location: string | null; startDate: string | null; endDate: string | null; status: string; competitions: Competition[]; }
 
-const awardLabels: Record<Award['awardType'], string> = { BEST_PLAYER: 'Best player', GOAL_KING: 'Goal king', BEST_GOALKEEPER: 'Best goalkeeper' };
+const awardLabels: Record<Award['awardType'], string> = { BEST_PLAYER: 'Best player', GOAL_KING: 'Top scorer', BEST_GOALKEEPER: 'Best goalkeeper' };
 
 function dateLabel(value: string | null): string {
   if (!value) return 'Date to be announced';
   return new Date(value).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
+}
+
+function shortDateLabel(value: string | null): string {
+  if (!value) return 'Date TBA';
+  return new Date(value).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
+}
+
+function isLive(fixture: Fixture): boolean {
+  return !fixture.result && ['LIVE', 'IN_PROGRESS'].includes(fixture.status);
+}
+
+function fixtureTimeLabel(fixture: Fixture): string {
+  if (isLive(fixture)) return 'Live now';
+  if (fixture.result) return 'Full time';
+  return fixture.kickOffTime || 'Time TBA';
+}
+
+function fixtureSortValue(fixture: Fixture): number {
+  return fixture.matchDate ? new Date(fixture.matchDate).getTime() : Number.MAX_SAFE_INTEGER;
 }
 
 export default function PublicCompetitionPage() {
@@ -71,7 +92,7 @@ export default function PublicCompetitionPage() {
         setTournament(detail);
         setSelectedCompetitionId(detail.competitions[0]?.id ?? '');
       } catch {
-        setError('The public tournament information is not available right now.');
+        setError('We could not load the tournament information. Please try again shortly.');
       } finally {
         setLoading(false);
       }
@@ -79,199 +100,133 @@ export default function PublicCompetitionPage() {
     void load();
   }, []);
 
-  if (loading) return <main className="min-h-screen bg-sand p-8 text-center text-sm text-slate-500">Loading official tournament information…</main>;
+  if (loading) return <main className="min-h-screen bg-sand p-8 text-center text-sm text-slate-500">Loading tournament information…</main>;
   if (error) return <main className="min-h-screen bg-sand p-8 text-center text-sm text-red-700">{error}</main>;
-  if (!tournament) return <main className="min-h-screen bg-sand p-8 text-center text-sm text-slate-500">No tournament has been published yet.</main>;
+  if (!tournament) return <main className="min-h-screen bg-sand p-8 text-center text-sm text-slate-500">Tournament information will appear here once it is published.</main>;
 
   const competition = tournament.competitions.find((item) => item.id === selectedCompetitionId) ?? tournament.competitions[0];
-  if (!competition) return <main className="min-h-screen bg-sand p-8 text-center text-sm text-slate-500">No competition information is available yet.</main>;
-  const upcoming = competition.fixtures.filter((fixture) => !fixture.result).slice(0, 3);
-  const leaders = [...competition.playerStatistics].sort((left, right) => right.goals - left.goals || right.motmCount - left.motmCount).slice(0, 5);
+  if (!competition) return <main className="min-h-screen bg-sand p-8 text-center text-sm text-slate-500">Competition information will appear here soon.</main>;
+
+  const sortedFixtures = [...competition.fixtures].sort((left, right) => fixtureSortValue(left) - fixtureSortValue(right));
+  const upcoming = sortedFixtures.filter((fixture) => !fixture.result && !isLive(fixture));
+  const liveMatches = sortedFixtures.filter(isLive);
+  const completedMatches = sortedFixtures.filter((fixture) => fixture.result);
+  const nextMatch = upcoming[0] ?? null;
+  const recentResults = [...completedMatches].reverse().slice(0, 3);
+  const leaders = [...competition.playerStatistics].sort((left, right) => right.goals - left.goals || right.assists - left.assists).slice(0, 5);
+  const seasonLabel = tournament.seasonLabel || 'Current season';
 
   return (
-    <main className="min-h-screen bg-sand px-4 py-5 sm:px-8 sm:py-6 lg:px-12">
-      <div className="mx-auto max-w-7xl">
-        <nav className="flex flex-wrap items-center justify-between gap-3">
-          <Link className="inline-flex min-h-[40px] items-center gap-2 text-sm font-semibold text-pitch-700" href="/"><ArrowLeft size={16} className="shrink-0" /> <span className="truncate">Otwetiri Tournament</span></Link>
-          <div className="flex flex-wrap items-center gap-2">
-            <Link className="inline-flex min-h-[40px] items-center rounded-xl border border-pitch-900/10 bg-white px-3.5 py-2 text-xs font-semibold text-pitch-900 transition hover:bg-pitch-50 sm:px-4 sm:text-sm" href="/public/live">Live</Link>
-            <Link className="inline-flex min-h-[40px] items-center rounded-xl border border-pitch-900/10 bg-white px-3.5 py-2 text-xs font-semibold text-pitch-900 transition hover:bg-pitch-50 sm:px-4 sm:text-sm" href="/public/reports">Reports</Link>
-            <Link className="inline-flex min-h-[40px] items-center whitespace-nowrap rounded-xl bg-pitch-900 px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-pitch-800 sm:px-4 sm:text-sm" href="/admin">Admin workspace</Link>
-          </div>
-        </nav>
-
-        <section className="mt-7 rounded-[1.75rem] bg-pitch-900 p-5 text-white shadow-xl sm:mt-10 sm:rounded-[2rem] sm:p-8 lg:p-10">
-          <div className="flex flex-col justify-between gap-6 lg:flex-row lg:items-end lg:gap-8">
+    <main className="min-h-screen bg-sand pb-12 text-pitch-950 sm:pb-16">
+      <PublicHeader />
+      <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+        <section className="mt-5 overflow-hidden rounded-[1.75rem] bg-pitch-900 text-white shadow-xl shadow-pitch-900/15 sm:mt-8 sm:rounded-[2rem]">
+          <div className="grid gap-8 p-5 sm:p-8 lg:grid-cols-[1.15fr_.85fr] lg:items-center lg:p-10">
             <div className="min-w-0">
-              <p className="text-xs font-bold uppercase tracking-[0.18em] text-coral">Official competition hub</p>
-              <h1 className="mt-3 text-3xl font-bold tracking-tight sm:text-5xl lg:text-6xl">{tournament.name}</h1>
-              <p className="mt-4 max-w-2xl text-sm leading-6 text-white/60">{tournament.description || 'Follow published fixtures, official results, standings, and player achievements from Otwetiri.'}</p>
+              <p className="inline-flex items-center gap-2 rounded-full bg-coral/15 px-3 py-1.5 text-[11px] font-bold uppercase tracking-[0.14em] text-coral sm:text-xs"><span className="h-1.5 w-1.5 rounded-full bg-coral" /> Welcome to Otwetiri football</p>
+              <h1 className="mt-4 max-w-3xl text-3xl font-extrabold leading-tight tracking-tight sm:mt-5 sm:text-5xl lg:text-6xl">{tournament.name}</h1>
+              <p className="mt-4 max-w-2xl text-sm leading-6 text-white/65 sm:text-base">{tournament.description || 'Find match times, live scores, results, league tables, and the players making this tournament special.'}</p>
+              <div className="mt-5 flex flex-wrap gap-2 text-xs font-semibold text-white/75 sm:mt-6 sm:text-sm">
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-white/5 px-3 py-2"><CalendarDays size={15} className="text-coral" /> {seasonLabel}</span>
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-white/5 px-3 py-2"><MapPin size={15} className="text-coral" /> {tournament.location || 'Otwetiri'}</span>
+              </div>
+              <div className="mt-6 flex flex-col gap-3 sm:flex-row sm:flex-wrap">
+                <a className="inline-flex min-h-[48px] items-center justify-center gap-2 rounded-xl bg-coral px-5 py-3 text-sm font-bold text-pitch-950 transition hover:bg-orange-300" href="#matches">See the matches <ArrowRight size={16} /></a>
+                <Link className="inline-flex min-h-[48px] items-center justify-center gap-2 rounded-xl border border-white/20 px-5 py-3 text-sm font-bold text-white transition hover:bg-white/10" href="/public/live"><Radio size={16} /> {liveMatches.length > 0 ? 'Watch live scores' : 'Live match centre'}</Link>
+              </div>
             </div>
-            <div className="shrink-0 rounded-2xl border border-white/10 bg-white/5 p-4 text-sm text-white/65 sm:p-5">
-              <p>{tournament.location || 'Otwetiri'}</p>
-              <p className="mt-2">{dateLabel(tournament.startDate)}{tournament.endDate ? ` – ${dateLabel(tournament.endDate)}` : ''}</p>
-            </div>
+
+            <aside className="rounded-2xl border border-white/10 bg-white/8 p-4 sm:p-5" aria-label="Matchday summary">
+              {liveMatches[0] ? (
+                <>
+                  <div className="flex items-center justify-between gap-3"><p className="text-xs font-bold uppercase tracking-[0.16em] text-coral">Live now</p><span className="inline-flex items-center gap-1.5 text-xs font-bold text-white"><span className="h-2 w-2 animate-pulse rounded-full bg-coral" /> Updating live</span></div>
+                  <div className="mt-5 grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 text-center"><p className="break-words text-sm font-bold sm:text-base">{liveMatches[0].homeTeam.name}</p><p className="rounded-lg bg-white/10 px-3 py-2 text-2xl font-extrabold">{liveMatches[0].result?.homeGoals ?? 0} – {liveMatches[0].result?.awayGoals ?? 0}</p><p className="break-words text-sm font-bold sm:text-base">{liveMatches[0].awayTeam.name}</p></div>
+                  <Link className="mt-5 inline-flex items-center gap-1 text-sm font-bold text-coral" href="/public/live">Open live scores <ArrowRight size={15} /></Link>
+                </>
+              ) : nextMatch ? (
+                <>
+                  <p className="text-xs font-bold uppercase tracking-[0.16em] text-coral">Next match</p>
+                  <p className="mt-2 text-sm text-white/60">Match {nextMatch.matchNumber} · {dateLabel(nextMatch.matchDate)}</p>
+                  <div className="mt-5 grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 text-center"><p className="break-words text-sm font-bold sm:text-base">{nextMatch.homeTeam.name}</p><span className="text-xs font-bold text-coral">VS</span><p className="break-words text-sm font-bold sm:text-base">{nextMatch.awayTeam.name}</p></div>
+                  <p className="mt-4 flex items-center justify-center gap-1.5 text-xs text-white/55"><Clock3 size={14} /> {nextMatch.kickOffTime || 'Kick-off time to be announced'}{nextMatch.venue ? ` · ${nextMatch.venue}` : ''}</p>
+                </>
+              ) : (
+                <><p className="text-xs font-bold uppercase tracking-[0.16em] text-coral">Tournament update</p><p className="mt-3 text-lg font-bold">Match information will be published here.</p><p className="mt-2 text-sm leading-6 text-white/60">Please check back for the next official fixture.</p></>
+              )}
+            </aside>
           </div>
         </section>
 
-        <div className="mt-6 flex flex-wrap gap-2">
-          {tournament.competitions.map((item) => (
-            <button
-              className={`min-h-[44px] rounded-xl px-4 py-2.5 text-sm font-bold transition ${item.id === competition.id ? 'bg-coral text-pitch-950' : 'border border-pitch-900/10 bg-white text-pitch-900 hover:bg-pitch-50'}`}
-              key={item.id}
-              onClick={() => setSelectedCompetitionId(item.id)}
-              type="button"
-            >
-              {item.code} competition
-            </button>
-          ))}
-        </div>
+        <section className="mt-5 grid grid-cols-2 gap-3 sm:mt-6 sm:grid-cols-4 sm:gap-4" aria-label="Quick links">
+          <a className="group rounded-2xl border border-pitch-900/10 bg-white p-4 shadow-soft transition hover:-translate-y-0.5 hover:border-coral sm:p-5" href="#matches"><CalendarDays className="text-coral" size={21} /><p className="mt-4 text-sm font-bold sm:text-base">Matches</p><p className="mt-1 text-xs leading-5 text-slate-500">Schedule and results</p></a>
+          <Link className="group rounded-2xl border border-pitch-900/10 bg-white p-4 shadow-soft transition hover:-translate-y-0.5 hover:border-coral sm:p-5" href="/public/live"><Radio className="text-coral" size={21} /><p className="mt-4 text-sm font-bold sm:text-base">Live scores</p><p className="mt-1 text-xs leading-5 text-slate-500">Follow matches now</p></Link>
+          <a className="group rounded-2xl border border-pitch-900/10 bg-white p-4 shadow-soft transition hover:-translate-y-0.5 hover:border-coral sm:p-5" href="#tables"><Trophy className="text-coral" size={21} /><p className="mt-4 text-sm font-bold sm:text-base">League table</p><p className="mt-1 text-xs leading-5 text-slate-500">See who is leading</p></a>
+          <a className="group rounded-2xl border border-pitch-900/10 bg-white p-4 shadow-soft transition hover:-translate-y-0.5 hover:border-coral sm:p-5" href="#players"><Medal className="text-coral" size={21} /><p className="mt-4 text-sm font-bold sm:text-base">Top players</p><p className="mt-1 text-xs leading-5 text-slate-500">Goals and awards</p></a>
+        </section>
 
-        <section className="mt-6 grid gap-6 sm:mt-8 lg:grid-cols-[1.2fr_0.8fr]">
-          <div className="min-w-0 rounded-2xl border border-slate-200 bg-white p-4 shadow-soft sm:p-6">
-            <div className="flex items-end justify-between gap-3 border-b border-slate-100 pb-4 sm:pb-5">
-              <div className="min-w-0">
-                <p className="text-xs font-bold uppercase tracking-[0.16em] text-coral">{competition.code} division</p>
-                <h2 className="mt-1.5 text-xl font-bold text-pitch-950 sm:mt-2 sm:text-2xl">Official standings</h2>
-              </div>
-              <span className="shrink-0 text-xs text-slate-400">{competition.standings.length} teams</span>
+        <section className="mt-8 flex flex-col gap-4 sm:mt-10 sm:flex-row sm:items-end sm:justify-between">
+          <div><p className="text-xs font-bold uppercase tracking-[0.16em] text-coral">Choose a competition</p><h2 className="mt-1.5 text-2xl font-extrabold tracking-tight sm:text-3xl">Follow your division</h2></div>
+          <div className="flex rounded-xl border border-pitch-900/10 bg-white p-1.5 shadow-sm" role="tablist" aria-label="Competition divisions">
+            {tournament.competitions.map((item) => <button aria-selected={item.id === competition.id} className={`min-h-[42px] rounded-lg px-4 py-2 text-sm font-bold transition sm:px-5 ${item.id === competition.id ? 'bg-pitch-900 text-white' : 'text-pitch-700 hover:bg-pitch-50'}`} key={item.id} onClick={() => setSelectedCompetitionId(item.id)} role="tab" type="button">{item.code === 'JUNIOR' ? 'Junior' : 'Senior'}</button>)}
+          </div>
+        </section>
+
+        <section className="mt-5 grid gap-5 lg:grid-cols-[1.1fr_.9fr]" id="matches">
+          <div className="min-w-0 rounded-2xl border border-pitch-900/10 bg-white p-4 shadow-soft sm:p-6">
+            <div className="flex items-center justify-between gap-3 border-b border-slate-100 pb-4"><div><p className="text-xs font-bold uppercase tracking-[0.16em] text-coral">{competition.code === 'JUNIOR' ? 'Junior' : 'Senior'} competition</p><h2 className="mt-1.5 text-xl font-extrabold sm:text-2xl">Matches</h2></div><span className="text-xs font-semibold text-slate-400">{completedMatches.length} played</span></div>
+            <div className="mt-4 space-y-3">
+              {sortedFixtures.slice(0, 6).map((fixture) => (
+                <article className="rounded-xl border border-slate-200 p-3.5 sm:p-4" key={fixture.id}>
+                  <div className="flex flex-wrap items-center justify-between gap-2"><span className={`inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[0.1em] ${isLive(fixture) ? 'text-red-600' : fixture.result ? 'text-slate-400' : 'text-pitch-700'}`}>{isLive(fixture) && <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-red-600" />}{fixtureTimeLabel(fixture)}</span><span className="text-xs text-slate-400">Match {fixture.matchNumber} · {shortDateLabel(fixture.matchDate)}</span></div>
+                  <div className="mt-3 grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2"><p className="break-words text-sm font-bold text-pitch-950">{fixture.homeTeam.name}</p>{fixture.result ? <span className="whitespace-nowrap rounded-lg bg-pitch-50 px-2.5 py-1 text-base font-extrabold text-pitch-950">{fixture.result.homeGoals} – {fixture.result.awayGoals}</span> : <span className="rounded-lg bg-slate-50 px-2.5 py-1 text-xs font-bold text-slate-500">VS</span>}<p className="break-words text-right text-sm font-bold text-pitch-950">{fixture.awayTeam.name}</p></div>
+                  <p className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-400"><span className="inline-flex items-center gap-1"><Clock3 size={13} /> {fixture.kickOffTime || 'Time TBA'}</span><span className="inline-flex items-center gap-1"><MapPin size={13} /> {fixture.venue || 'Venue TBA'}</span></p>
+                </article>
+              ))}
+              {sortedFixtures.length === 0 && <p className="rounded-xl bg-slate-50 p-5 text-sm text-slate-500">The match schedule will appear here once it is published.</p>}
             </div>
-
-            {competition.standings.length === 0 ? (
-              <p className="py-5 text-sm text-slate-400">Standings will appear after teams are configured.</p>
-            ) : (
-              <>
-                <div className="mt-4 divide-y divide-slate-100 md:hidden">
-                  {competition.standings.map((row) => (
-                    <div className="flex items-center gap-3 py-3" key={row.teamId}>
-                      <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-pitch-50 text-xs font-bold text-pitch-950">{row.rank}</span>
-                      <div className="min-w-0 flex-1">
-                        <p className="truncate font-bold text-pitch-950">{row.teamName}</p>
-                        <p className="truncate text-xs text-slate-400">{row.suburbName}</p>
-                        <p className="mt-1 text-[11px] font-medium text-slate-500">
-                          P {row.played} · W {row.wins} · D {row.draws} · L {row.losses} · GD {row.goalDifference > 0 ? `+${row.goalDifference}` : row.goalDifference}
-                        </p>
-                        {row.requiresCommitteeDecision && <p className="mt-1 text-[10px] font-semibold uppercase tracking-[0.1em] text-coral">Committee decision required</p>}
-                      </div>
-                      <div className="shrink-0 text-right">
-                        <p className="text-lg font-extrabold leading-none text-pitch-950">{row.points}</p>
-                        <p className="mt-1 text-[10px] font-bold uppercase tracking-[0.1em] text-slate-400">pts</p>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-
-                <div className="mt-5 hidden overflow-x-auto md:block">
-                  <table className="w-full min-w-[600px] text-left text-sm">
-                    <thead className="text-[10px] uppercase tracking-[0.14em] text-slate-400">
-                      <tr>
-                        <th className="sticky left-0 bg-white pb-3 pr-2">Pos</th>
-                        <th className="sticky left-10 bg-white pb-3 pr-3">Team</th>
-                        <th className="pb-3 text-center">P</th>
-                        <th className="pb-3 text-center">W</th>
-                        <th className="pb-3 text-center">D</th>
-                        <th className="pb-3 text-center">L</th>
-                        <th className="pb-3 text-center">GD</th>
-                        <th className="pb-3 text-right">Pts</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {competition.standings.map((row) => (
-                        <tr className="border-t border-slate-100" key={row.teamId}>
-                          <td className="sticky left-0 bg-white py-3 pr-2 font-bold text-pitch-950">{row.rank}</td>
-                          <td className="sticky left-10 bg-white py-3 pr-3">
-                            <p className="font-bold text-pitch-950">{row.teamName}</p>
-                            <p className="text-xs text-slate-400">{row.suburbName}</p>
-                            {row.requiresCommitteeDecision && <p className="mt-1 text-[10px] font-semibold uppercase tracking-[0.1em] text-coral">Committee decision required</p>}
-                          </td>
-                          <td className="py-3 text-center text-slate-500">{row.played}</td>
-                          <td className="py-3 text-center text-slate-500">{row.wins}</td>
-                          <td className="py-3 text-center text-slate-500">{row.draws}</td>
-                          <td className="py-3 text-center text-slate-500">{row.losses}</td>
-                          <td className="py-3 text-center text-slate-500">{row.goalDifference > 0 ? `+${row.goalDifference}` : row.goalDifference}</td>
-                          <td className="py-3 text-right font-bold text-pitch-950">{row.points}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              </>
-            )}
+            {sortedFixtures.length > 6 && <Link className="mt-4 inline-flex items-center gap-1 text-sm font-bold text-pitch-700" href="/public/reports">See all published results <ArrowRight size={15} /></Link>}
           </div>
 
           <div className="min-w-0 rounded-2xl bg-coral p-5 text-pitch-950 sm:p-6">
-            <Medal size={22} />
-            <p className="mt-4 text-xs font-bold uppercase tracking-[0.16em] text-pitch-900/60 sm:mt-5">Tournament achievements</p>
-            <h2 className="mt-2 text-xl font-bold sm:text-2xl">Committee awards</h2>
+            <Activity size={22} />
+            <p className="mt-4 text-xs font-bold uppercase tracking-[0.16em] text-pitch-900/60">Matchday update</p>
+            <h2 className="mt-1.5 text-xl font-extrabold sm:text-2xl">What is happening?</h2>
             <div className="mt-5 space-y-3">
-              {competition.awards.map((award) => (
-                <div className="rounded-xl bg-white/55 p-3" key={award.id}>
-                  <p className="text-xs font-bold uppercase tracking-[0.1em] text-pitch-900/60">{awardLabels[award.awardType]}</p>
-                  <Link className="mt-1 block font-bold text-pitch-950 hover:underline" href={`/public/players/${award.player.id}`}>{award.player.fullName}</Link>
-                </div>
-              ))}
-              {competition.awards.length === 0 && <p className="rounded-xl bg-white/35 p-3 text-sm text-pitch-900/65">Awards will be announced after the committee decides them.</p>}
+              <div className="rounded-xl bg-white/55 p-4"><p className="text-2xl font-extrabold">{upcoming.length}</p><p className="mt-1 text-sm font-semibold text-pitch-900/70">matches still to play</p></div>
+              <div className="rounded-xl bg-white/55 p-4"><p className="text-2xl font-extrabold">{liveMatches.length}</p><p className="mt-1 text-sm font-semibold text-pitch-900/70">matches live now</p></div>
+              <div className="rounded-xl bg-white/55 p-4"><p className="text-2xl font-extrabold">{competition.teams.length}</p><p className="mt-1 text-sm font-semibold text-pitch-900/70">teams in this competition</p></div>
             </div>
           </div>
         </section>
 
-        <section className="mt-6 grid gap-6 lg:grid-cols-[1.1fr_0.9fr]">
-          <div className="min-w-0 rounded-2xl border border-slate-200 bg-white p-4 shadow-soft sm:p-6">
-            <div className="flex items-center gap-3 border-b border-slate-100 pb-4 sm:pb-5">
-              <CalendarDays className="shrink-0 text-coral" size={20} />
-              <div className="min-w-0">
-                <p className="text-xs font-bold uppercase tracking-[0.16em] text-coral">Published schedule</p>
-                <h2 className="mt-1 text-xl font-bold text-pitch-950 sm:text-2xl">Fixtures & results</h2>
-              </div>
-            </div>
-            <div className="mt-5 space-y-3">
-              {competition.fixtures.map((fixture) => (
-                <div className="rounded-xl border border-slate-200 p-3.5 sm:p-4" key={fixture.id}>
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="text-xs font-bold uppercase tracking-[0.1em] text-slate-400">Match {fixture.matchNumber} · {dateLabel(fixture.matchDate)}</span>
-                    <span className="text-xs text-slate-400">{fixture.kickOffTime || 'Time TBA'}</span>
-                  </div>
-                  <div className="mt-4 grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 text-sm sm:gap-3">
-                    <span className="break-words font-bold text-pitch-950">{fixture.homeTeam.name}</span>
-                    {fixture.result ? (
-                      <span className="whitespace-nowrap rounded-lg bg-pitch-50 px-2.5 py-1 text-base font-bold text-pitch-950 sm:px-3 sm:py-1.5 sm:text-lg">{fixture.result.homeGoals} – {fixture.result.awayGoals}</span>
-                    ) : (
-                      <span className="whitespace-nowrap px-2 text-xs font-semibold text-slate-400">vs</span>
-                    )}
-                    <span className="break-words text-right font-bold text-pitch-950">{fixture.awayTeam.name}</span>
-                  </div>
-                  <p className="mt-3 text-xs text-slate-400">{fixture.venue || 'Venue TBA'}{fixture.result?.remarks ? ` · ${fixture.result.remarks}` : ''}</p>
-                </div>
-              ))}
-              {competition.fixtures.length === 0 && <p className="py-5 text-sm text-slate-400">Published fixtures will appear here.</p>}
-            </div>
+        <section className="mt-5 grid gap-5 lg:grid-cols-[1.1fr_.9fr]" id="tables">
+          <div className="min-w-0 rounded-2xl border border-pitch-900/10 bg-white p-4 shadow-soft sm:p-6">
+            <div className="flex items-end justify-between gap-3 border-b border-slate-100 pb-4"><div><p className="text-xs font-bold uppercase tracking-[0.16em] text-coral">{competition.code === 'JUNIOR' ? 'Junior' : 'Senior'} competition</p><h2 className="mt-1.5 text-xl font-extrabold sm:text-2xl">League table</h2></div><span className="text-xs font-semibold text-slate-400">Updated from results</span></div>
+            {competition.standings.length === 0 ? <p className="mt-5 rounded-xl bg-slate-50 p-5 text-sm text-slate-500">The league table will appear after approved results are published.</p> : <div className="mt-4 space-y-1.5">
+              <div className="hidden grid-cols-[42px_minmax(0,1fr)_80px_70px] gap-3 px-3 text-[10px] font-bold uppercase tracking-[0.12em] text-slate-400 sm:grid"><span>Pos</span><span>Team</span><span className="text-center">Played</span><span className="text-right">Points</span></div>
+              {competition.standings.map((row) => <div className="grid grid-cols-[34px_minmax(0,1fr)_52px_52px] items-center gap-3 rounded-xl px-3 py-3 odd:bg-slate-50 sm:grid-cols-[42px_minmax(0,1fr)_80px_70px]" key={row.teamId}><span className="flex h-7 w-7 items-center justify-center rounded-lg bg-pitch-50 text-xs font-extrabold text-pitch-950">{row.rank}</span><div className="min-w-0"><p className="truncate text-sm font-bold text-pitch-950">{row.teamName}</p><p className="truncate text-xs text-slate-400">{row.suburbName}</p></div><span className="text-center text-sm text-slate-500">{row.played}</span><span className="text-right text-base font-extrabold text-pitch-950">{row.points}</span></div>)}
+            </div>}
+            <p className="mt-4 text-xs leading-5 text-slate-400">Points are calculated from approved match results.</p>
           </div>
 
-          <div className="min-w-0 rounded-2xl border border-slate-200 bg-white p-4 shadow-soft sm:p-6">
-            <div className="flex items-center justify-between gap-3 border-b border-slate-100 pb-4 sm:pb-5">
-              <div className="min-w-0">
-                <p className="text-xs font-bold uppercase tracking-[0.16em] text-coral">Player leaders</p>
-                <h2 className="mt-1.5 text-xl font-bold text-pitch-950 sm:mt-2 sm:text-2xl">Confirmed statistics</h2>
-              </div>
-              <Trophy className="shrink-0 text-coral" size={20} />
-            </div>
-            <div className="mt-5 space-y-3">
-              {leaders.map((stat) => (
-                <Link className="flex items-center justify-between gap-3 rounded-xl bg-slate-50 p-3 transition hover:bg-pitch-50" href={`/public/players/${stat.playerId}`} key={stat.playerId}>
-                  <div className="min-w-0">
-                    <p className="truncate font-bold text-pitch-950">{stat.player.fullName}</p>
-                    <p className="mt-1 text-xs text-slate-400">{stat.appearances} apps · {stat.motmCount} MOTM</p>
-                  </div>
-                  <span className="shrink-0 whitespace-nowrap text-base font-bold text-coral sm:text-lg">{stat.goals} G</span>
-                </Link>
-              ))}
-              {leaders.length === 0 && <p className="py-5 text-sm text-slate-400">Confirmed player statistics will appear after approved results.</p>}
-            </div>
-            <Link className="mt-5 inline-flex items-center gap-1 text-sm font-bold text-pitch-700" href="/">Back to homepage <ChevronRight size={16} /></Link>
+          <div className="min-w-0 rounded-2xl border border-pitch-900/10 bg-white p-4 shadow-soft sm:p-6">
+            <div className="flex items-center justify-between gap-3 border-b border-slate-100 pb-4"><div><p className="text-xs font-bold uppercase tracking-[0.16em] text-coral">Latest results</p><h2 className="mt-1.5 text-xl font-extrabold sm:text-2xl">How teams are doing</h2></div><CheckCircle2 className="shrink-0 text-pitch-500" size={21} /></div>
+            <div className="mt-4 space-y-3">{recentResults.map((fixture) => <div className="rounded-xl bg-slate-50 p-3.5" key={fixture.id}><p className="text-[11px] font-bold uppercase tracking-[0.1em] text-slate-400">Match {fixture.matchNumber} · {shortDateLabel(fixture.matchDate)}</p><div className="mt-2 grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 text-sm"><span className="break-words font-semibold text-pitch-950">{fixture.homeTeam.name}</span><span className="rounded-md bg-white px-2 py-1 font-extrabold text-pitch-950">{fixture.result?.homeGoals} – {fixture.result?.awayGoals}</span><span className="break-words text-right font-semibold text-pitch-950">{fixture.awayTeam.name}</span></div></div>)}{recentResults.length === 0 && <p className="rounded-xl bg-slate-50 p-5 text-sm text-slate-500">Approved results will appear here after matches are completed.</p>}</div>
           </div>
         </section>
 
-        {upcoming.length > 0 && <p className="mt-6 text-xs text-slate-400">Next published fixtures are listed above, including {upcoming.length} upcoming match{upcoming.length === 1 ? '' : 'es'}.</p>}
+        <section className="mt-5 grid gap-5 lg:grid-cols-2" id="players">
+          <div className="min-w-0 rounded-2xl bg-pitch-900 p-5 text-white sm:p-6">
+            <div className="flex items-center gap-3"><Medal className="text-coral" size={21} /><div><p className="text-xs font-bold uppercase tracking-[0.16em] text-coral">Recognition</p><h2 className="mt-1 text-xl font-extrabold sm:text-2xl">Tournament awards</h2></div></div>
+            <div className="mt-5 space-y-3">{competition.awards.map((award) => <Link className="block rounded-xl border border-white/10 bg-white/5 p-3.5 transition hover:bg-white/10" href={`/public/players/${award.player.id}`} key={award.id}><p className="text-xs font-bold uppercase tracking-[0.1em] text-white/45">{awardLabels[award.awardType]}</p><p className="mt-1 font-bold text-white">{award.player.fullName}</p></Link>)}{competition.awards.length === 0 && <p className="rounded-xl border border-white/10 bg-white/5 p-4 text-sm leading-6 text-white/60">Awards will be announced here when the committee makes its decisions.</p>}</div>
+          </div>
+          <div className="min-w-0 rounded-2xl bg-coral p-5 text-pitch-950 sm:p-6">
+            <div className="flex items-center gap-3"><UsersRound size={21} /><div><p className="text-xs font-bold uppercase tracking-[0.16em] text-pitch-900/60">Player statistics</p><h2 className="mt-1 text-xl font-extrabold sm:text-2xl">Top scorers</h2></div></div>
+            <div className="mt-5 space-y-3">{leaders.map((stat, index) => <Link className="flex items-center gap-3 rounded-xl bg-white/55 p-3.5 transition hover:bg-white/75" href={`/public/players/${stat.playerId}`} key={stat.playerId}><span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-pitch-900 text-xs font-extrabold text-white">{index + 1}</span><div className="min-w-0 flex-1"><p className="truncate font-bold">{stat.player.fullName}</p><p className="mt-1 text-xs text-pitch-900/60">{stat.appearances} {stat.appearances === 1 ? 'appearance' : 'appearances'} · {stat.assists} {stat.assists === 1 ? 'assist' : 'assists'}</p></div><span className="shrink-0 text-lg font-extrabold">{stat.goals} <span className="text-xs">goals</span></span></Link>)}{leaders.length === 0 && <p className="rounded-xl bg-white/45 p-4 text-sm leading-6 text-pitch-900/70">Player statistics will appear after approved match results are recorded.</p>}</div>
+          </div>
+        </section>
+
+        <footer className="mt-8 flex flex-col gap-3 border-t border-pitch-900/10 pt-5 text-xs text-slate-500 sm:flex-row sm:items-center sm:justify-between"><p>Official tournament information for Otwetiri.</p><div className="flex flex-wrap gap-4"><Link className="font-semibold text-pitch-700 hover:underline" href="/public/reports">Download results</Link><Link className="font-semibold text-pitch-700 hover:underline" href="/public/live">Open live scores</Link></div></footer>
       </div>
     </main>
   );

@@ -1,10 +1,11 @@
 'use client';
 
 import Link from 'next/link';
-import { ArrowLeft, Award, Medal, Trophy } from 'lucide-react';
+import { Award, Medal, Trophy } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useParams } from 'next/navigation';
 import { apiRequest } from '../../../../lib/api-client';
+import { PublicHeader } from '../../../../components/public-header';
 
 interface PlayerProfile {
   id: string;
@@ -40,11 +41,11 @@ export default function PublicPlayerPage() {
   if (error || !player) return <main className="min-h-screen bg-sand p-8 text-center text-sm text-red-700">{error || 'Player not found.'}</main>;
 
   return (
-    <main className="min-h-screen bg-sand px-4 py-5 sm:px-8 sm:py-6 lg:px-12">
+    <main className="min-h-screen bg-sand pb-12 sm:pb-16">
+      <PublicHeader />
       <div className="mx-auto max-w-5xl">
-        <nav><Link className="inline-flex min-h-[40px] items-center gap-2 text-sm font-semibold text-pitch-700" href="/public"><ArrowLeft size={16} className="shrink-0" /> Back to competitions</Link></nav>
-        <section className="mt-7 rounded-[1.75rem] bg-pitch-900 p-5 text-white sm:mt-10 sm:rounded-[2rem] sm:p-10">
-          <p className="text-xs font-bold uppercase tracking-[0.18em] text-coral">Official player profile</p>
+        <section className="mt-5 rounded-[1.75rem] bg-pitch-900 p-5 text-white sm:mt-8 sm:rounded-[2rem] sm:p-10">
+          <p className="text-xs font-bold uppercase tracking-[0.18em] text-coral">Player profile</p>
           <h1 className="mt-3 break-words text-3xl font-bold tracking-tight sm:text-5xl lg:text-6xl">{player.fullName}</h1>
           <div className="mt-5 flex flex-wrap gap-2 sm:mt-6">{player.registrations.map((registration) => <span className="rounded-full border border-white/10 bg-white/10 px-3 py-1.5 text-xs font-semibold text-white/75" key={registration.competition.id}>{registration.competition.code} · {registration.team.name}</span>)}</div>
         </section>
@@ -53,7 +54,7 @@ export default function PublicPlayerPage() {
           {player.statistics.slice(0, 2).map((stat) => <div className="rounded-2xl border border-slate-200 bg-white p-5" key={stat.competition.id}><p className="text-xs font-bold uppercase tracking-[0.14em] text-slate-400">{stat.competition.code} goals</p><p className="mt-3 text-3xl font-bold text-pitch-950">{stat.goals}</p><p className="mt-1 text-sm text-slate-500">{stat.appearances} appearances · {stat.minutesPlayed} minutes</p></div>)}
         </section>
         <section className="mt-6 rounded-2xl border border-slate-200 bg-white p-4 shadow-soft sm:p-6">
-          <div className="flex items-center gap-3 border-b border-slate-100 pb-4 sm:pb-5"><Trophy className="shrink-0 text-coral" size={20} /><div className="min-w-0"><p className="text-xs font-bold uppercase tracking-[0.16em] text-coral">Career record</p><h2 className="mt-1 text-xl font-bold text-pitch-950 sm:text-2xl">Confirmed competition statistics</h2></div></div>
+          <div className="flex items-center gap-3 border-b border-slate-100 pb-4 sm:pb-5"><Trophy className="shrink-0 text-coral" size={20} /><div className="min-w-0"><p className="text-xs font-bold uppercase tracking-[0.16em] text-coral">Player record</p><h2 className="mt-1 text-xl font-bold text-pitch-950 sm:text-2xl">Competition statistics</h2></div></div>
           <div className="mt-5 space-y-4 sm:space-y-5">
             {player.statistics.map((stat) => (
               <div className="rounded-xl bg-slate-50 p-4" key={stat.competition.id}>

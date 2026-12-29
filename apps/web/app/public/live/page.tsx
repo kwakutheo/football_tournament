@@ -1,9 +1,10 @@
 'use client';
 
 import Link from 'next/link';
-import { Activity, ArrowLeft, Radio } from 'lucide-react';
+import { Activity, Radio } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { apiRequest } from '../../../lib/api-client';
+import { PublicHeader } from '../../../components/public-header';
 
 interface LiveEvent { id: string; type: string; minute: number; addedTime: number | null; notes: string | null; team: { id: string; name: string }; player: { id: string; fullName: string } | null; relatedPlayer: { id: string; fullName: string } | null; }
 interface LiveMatch { id: string; matchNumber: number; matchDate: string | null; kickOffTime: string | null; venue: string | null; competition: { code: string; name: string }; homeTeam: { id: string; name: string; suburbName: string }; awayTeam: { id: string; name: string; suburbName: string }; score: { homeGoals: number; awayGoals: number }; events: LiveEvent[]; }
@@ -25,18 +26,16 @@ export default function PublicLivePage() {
   }, []);
 
   return (
-    <main className="min-h-screen bg-sand px-4 py-5 sm:px-8 sm:py-6 lg:px-12">
+    <main className="min-h-screen bg-sand pb-12 sm:pb-16">
+      <PublicHeader current="live" />
       <div className="mx-auto max-w-5xl">
-        <nav>
-          <Link className="inline-flex min-h-[40px] items-center gap-2 text-sm font-semibold text-pitch-700" href="/public"><ArrowLeft size={16} className="shrink-0" />Back to competitions</Link>
-        </nav>
-        <section className="mt-7 rounded-[1.75rem] bg-pitch-900 p-5 text-white sm:mt-10 sm:rounded-[2rem] sm:p-10">
+        <section className="mt-5 rounded-[1.75rem] bg-pitch-900 p-5 text-white sm:mt-8 sm:rounded-[2rem] sm:p-10">
           <div className="flex items-center gap-3">
             <Radio className="shrink-0 text-coral" size={24} />
-            <p className="text-xs font-bold uppercase tracking-[0.18em] text-coral">Live match centre</p>
+            <p className="text-xs font-bold uppercase tracking-[0.18em] text-coral">Live scores</p>
           </div>
-          <h1 className="mt-4 text-3xl font-bold tracking-tight sm:text-5xl">Follow matchday as it happens.</h1>
-          <p className="mt-4 max-w-2xl text-sm leading-6 text-white/60">Scores and field events refresh automatically every ten seconds from the official matchday console.</p>
+          <h1 className="mt-4 text-3xl font-extrabold tracking-tight sm:text-5xl">See the score as it happens.</h1>
+          <p className="mt-4 max-w-2xl text-sm leading-6 text-white/60">Live scores and important match events update automatically while a game is in progress.</p>
         </section>
         {loading ? (
           <p className="mt-6 rounded-2xl border border-slate-200 bg-white p-6 text-sm text-slate-500">Loading live matches…</p>
@@ -44,7 +43,7 @@ export default function PublicLivePage() {
           <section className="mt-6 rounded-2xl border border-slate-200 bg-white p-6 text-center sm:p-8">
             <Activity className="mx-auto text-coral" size={24} />
             <h2 className="mt-4 text-xl font-bold text-pitch-950">No matches are live right now.</h2>
-            <p className="mt-2 text-sm text-slate-500">Published live matches will appear here automatically.</p>
+            <p className="mt-2 text-sm text-slate-500">When a match starts, its score and key events will appear here automatically.</p>
           </section>
         ) : (
           <section className="mt-6 space-y-5 sm:space-y-6">
