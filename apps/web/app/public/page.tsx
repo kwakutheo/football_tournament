@@ -192,7 +192,7 @@ export default function PublicCompetitionPage() {
 
         <section className="mt-8 flex flex-col gap-4 sm:mt-10 sm:flex-row sm:items-end sm:justify-between">
           <div className="flex w-full rounded-xl border border-pitch-900/10 bg-white p-1.5 shadow-sm sm:w-fit" role="tablist" aria-label="Competition divisions">
-            {tournament.competitions.map((item) => <button aria-selected={item.id === competition.id} className={`min-h-[42px] flex-1 rounded-lg px-3 py-2 text-sm font-bold transition sm:flex-none sm:px-5 ${item.id === competition.id ? 'bg-pitch-900 text-white' : 'text-pitch-700 hover:bg-pitch-50'}`} key={item.id} onClick={() => setSelectedCompetitionId(item.id)} role="tab" type="button">{item.code === 'JUNIOR' ? 'Junior Division' : 'Senior Division'}</button>)}
+            {tournament.competitions.map((item) => <button aria-selected={selectedCompetitionId === item.id} className={`min-h-[42px] flex-1 rounded-lg px-3 py-2 text-sm font-bold transition sm:flex-none sm:px-5 ${selectedCompetitionId === item.id ? 'bg-pitch-900 text-white' : 'text-pitch-700 hover:bg-pitch-50'}`} key={item.id} onClick={() => setSelectedCompetitionId(item.id)} role="tab" type="button">{item.code === 'JUNIOR' ? 'Junior Division' : 'Senior Division'}</button>)}
             <button aria-selected={selectedCompetitionId === 'friendly'} className={`min-h-[42px] flex-1 rounded-lg px-3 py-2 text-sm font-bold transition sm:flex-none sm:px-5 ${selectedCompetitionId === 'friendly' ? 'bg-pitch-900 text-white' : 'text-pitch-700 hover:bg-pitch-50'}`} onClick={() => setSelectedCompetitionId('friendly')} role="tab" type="button">Friendly</button>
           </div>
         </section>
