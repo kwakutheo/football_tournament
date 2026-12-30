@@ -124,7 +124,7 @@ export default function PublicCompetitionPage() {
           <div className="grid gap-8 p-5 sm:p-8 lg:grid-cols-[1.15fr_.85fr] lg:items-center lg:p-10">
             <div className="min-w-0">
               <p className="inline-flex items-center gap-2 rounded-full bg-coral/15 px-3 py-1.5 text-[11px] font-bold uppercase tracking-[0.14em] text-coral sm:text-xs"><span className="h-1.5 w-1.5 rounded-full bg-coral" /> Welcome to Otwetiri football</p>
-              <h1 className="mt-4 max-w-3xl text-2xl font-extrabold leading-tight tracking-tight sm:mt-5 sm:text-4xl lg:text-5xl">{tournament.name}</h1>
+              <h1 className="mt-4 max-w-3xl text-xl font-extrabold leading-tight tracking-tight sm:mt-5 sm:text-3xl lg:text-4xl">{tournament.name}</h1>
               <div className="mt-5 flex flex-wrap gap-2 text-xs font-semibold text-white/75 sm:mt-6 sm:text-sm">
               </div>
               <div className="mt-6 flex flex-col gap-3 sm:flex-row sm:flex-wrap">
