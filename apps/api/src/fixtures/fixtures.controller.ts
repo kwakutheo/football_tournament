@@ -56,6 +56,24 @@ export class FixturesController {
     return this.fixturesService.start(id, request.user.sub);
   }
 
+  @Post('fixtures/:id/half-time')
+  @Roles(...resultEntryRoles)
+  halfTime(@Param('id') id: string, @Req() request: AuthenticatedRequest) {
+    return this.fixturesService.halfTime(id, request.user.sub);
+  }
+
+  @Post('fixtures/:id/second-half')
+  @Roles(...resultEntryRoles)
+  startSecondHalf(@Param('id') id: string, @Req() request: AuthenticatedRequest) {
+    return this.fixturesService.startSecondHalf(id, request.user.sub);
+  }
+
+  @Post('fixtures/:id/full-time')
+  @Roles(...resultEntryRoles)
+  finish(@Param('id') id: string, @Req() request: AuthenticatedRequest) {
+    return this.fixturesService.finish(id, request.user.sub);
+  }
+
   @Patch('fixtures/:id')
   update(@Param('id') id: string, @Body() dto: UpdateFixtureDto, @Req() request: AuthenticatedRequest) {
     return this.fixturesService.update(id, dto, request.user.sub);

@@ -1,5 +1,5 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
+import { MatchPhase, Prisma } from '@prisma/client';
 import { PrismaService } from '../database/prisma.service';
 import { CorrectResultDto } from './dto/correct-result.dto';
 import { CreateResultDto } from './dto/create-result.dto';
@@ -36,6 +36,9 @@ export class ResultsService {
     if (fixture.status === 'CANCELLED') {
       throw new ConflictException('A result cannot be entered for a cancelled fixture');
     }
+    if (fixture.phase !== MatchPhase.FULL_TIME) {
+      throw new ConflictException('The official result can only be entered after the match reaches full-time');
+    }
     if (fixture.result) {
       throw new ConflictException('This fixture already has a result record');
     }
@@ -69,6 +72,9 @@ export class ResultsService {
 
   async update(resultId: string, dto: UpdateResultDto, userId: string) {
     const existing = await this.getResult(resultId);
+    if (existing.fixture.phase !== MatchPhase.FULL_TIME) {
+      throw new ConflictException('The official result can only be edited after the match reaches full-time');
+    }
     if (existing.status === 'APPROVED') {
       throw new ConflictException('Approved results require the correction workflow');
     }
@@ -113,6 +119,9 @@ export class ResultsService {
     const existing = await this.getResult(resultId);
     if (!['NOT_SUBMITTED', 'REJECTED'].includes(existing.status)) {
       throw new ConflictException('Only new or rejected results can be submitted');
+    }
+    if (existing.fixture.phase !== MatchPhase.FULL_TIME) {
+      throw new ConflictException('The match must reach full-time before the result can be submitted');
     }
     this.ensureResultComplete(existing);
     await this.playerStatisticsService.ensureComplete(existing.id, existing.homeGoals, existing.awayGoals);

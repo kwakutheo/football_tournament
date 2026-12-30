@@ -81,6 +81,7 @@ export class PublicService {
         kickOffTime: fixture.kickOffTime,
         venue: fixture.venue,
         status: fixture.status,
+        phase: fixture.phase,
         homeTeam: { id: fixture.homeTeam.id, name: fixture.homeTeam.name, suburbName: fixture.homeTeam.suburbName },
         awayTeam: { id: fixture.awayTeam.id, name: fixture.awayTeam.name, suburbName: fixture.awayTeam.suburbName },
         result: fixture.result && (fixture.result.status === 'APPROVED' || fixture.status === 'IN_PROGRESS') ? {
@@ -221,6 +222,7 @@ export class PublicService {
       matchDate: fixture.matchDate,
       kickOffTime: fixture.kickOffTime,
       venue: fixture.venue,
+      phase: fixture.phase,
       competition: fixture.competition,
       homeTeam: fixture.homeTeam,
       awayTeam: fixture.awayTeam,
@@ -228,6 +230,7 @@ export class PublicService {
       events: fixture.events.map((event) => ({
         id: event.id,
         type: event.type,
+        period: event.period,
         minute: event.minute,
         addedTime: event.addedTime,
         notes: event.notes,

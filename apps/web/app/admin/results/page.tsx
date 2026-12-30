@@ -37,6 +37,7 @@ interface Fixture {
   id: string;
   matchNumber: number;
   status: string;
+  phase: string;
   homeTeam: Team;
   awayTeam: Team;
   result: MatchResult | null;
@@ -295,7 +296,7 @@ export default function ResultsPage() {
                 {competition.fixtures.map((fixture) => {
                   const result = fixture.result;
                   const draft = drafts[fixture.id] ?? initialDraft(result);
-                  const editable = !result || result.status === 'NOT_SUBMITTED' || result.status === 'REJECTED';
+                  const editable = fixture.phase === 'FULL_TIME' && (!result || result.status === 'NOT_SUBMITTED' || result.status === 'REJECTED');
                   const correcting = result?.status === 'APPROVED' && correctionOpen[fixture.id];
                   return (
                     <div className="rounded-2xl border border-slate-200 p-4 sm:p-5" key={fixture.id}>
@@ -311,6 +312,7 @@ export default function ResultsPage() {
                         <label className="text-xs font-bold uppercase tracking-[0.12em] text-slate-400 sm:col-span-2 lg:col-span-6">Remarks<textarea className="mt-2 min-h-[44px] w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm font-medium normal-case tracking-normal text-slate-700 outline-none focus:border-pitch-500" disabled={!editable && !correcting} value={draft.remarks} onChange={(event) => updateDraft(fixture.id, 'remarks', event.target.value)} /></label>
                       </div>}
                       {result?.status === 'REJECTED' && <p className="mt-4 rounded-xl bg-red-50 px-4 py-3 text-xs font-medium text-red-700">This result was rejected. Review its history, correct the details, save, and submit again.</p>}
+                      {fixture.phase !== 'FULL_TIME' && <p className="mt-4 rounded-xl bg-blue-50 px-4 py-3 text-xs font-medium text-blue-700">The official result form will unlock after the match is marked full-time in the live matchday console.</p>}
                       {result?.status === 'SUBMITTED' && <div className="mt-5 rounded-xl bg-amber-50 px-4 py-3 text-sm text-amber-800"><span className="inline-flex items-center gap-2 font-semibold"><Clock3 size={15} />Waiting for administrator approval.</span></div>}
                       {result?.status === 'APPROVED' && correcting && <div className="mt-5 border-t border-slate-100 pt-5"><label className="block text-xs font-bold uppercase tracking-[0.12em] text-slate-400">Correction reason<input className="mt-2 w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm normal-case tracking-normal text-slate-700 outline-none focus:border-pitch-500" placeholder="Explain why the official result is changing" value={correctionReasons[fixture.id] ?? ''} onChange={(event) => setCorrectionReasons((current) => ({ ...current, [fixture.id]: event.target.value }))} /></label></div>}
                       <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-4">

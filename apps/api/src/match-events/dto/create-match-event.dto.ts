@@ -17,7 +17,7 @@ export class CreateMatchEventDto {
   relatedPlayerId?: string;
 
   @IsInt()
-  @Min(0)
+  @Min(1)
   @Max(130)
   minute!: number;
 

@@ -38,6 +38,19 @@ enum FixtureStatus {
   CANCELLED
 }
 
+enum MatchPhase {
+  NOT_STARTED
+  FIRST_HALF
+  HALF_TIME
+  SECOND_HALF
+  FULL_TIME
+}
+
+enum MatchPeriod {
+  FIRST_HALF
+  SECOND_HALF
+}
+
 enum ResultStatus {
   NOT_SUBMITTED
   SUBMITTED
@@ -168,6 +181,11 @@ model Fixture {
   kickOffTime   String?
   venue         String?
   status        FixtureStatus     @default(SCHEDULED)
+  phase         MatchPhase        @default(NOT_STARTED)
+  firstHalfStartedAt  DateTime?
+  halfTimeAt         DateTime?
+  secondHalfStartedAt DateTime?
+  fullTimeAt         DateTime?
   isPublished   Boolean           @default(false)
   createdById   String
   updatedById   String?
@@ -339,6 +357,7 @@ model MatchEvent {
   teamId         String
   playerId       String?
   relatedPlayerId String?
+  period         MatchPeriod      @default(FIRST_HALF)
   type           MatchEventType
   minute         Int
   addedTime      Int?

@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { Activity, ArrowLeft, Play, Save, Trash2 } from 'lucide-react';
+import { Activity, ArrowLeft, Pause, Play, Save, Square, Trash2 } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { apiRequest, getPreferredTournamentId, getStoredAuthToken, getStoredAuthUser, StoredAuthUser } from '../../../lib/api-client';
 
@@ -9,13 +9,13 @@ type LineupRole = 'STARTER' | 'SUBSTITUTE';
 type EventType = 'GOAL' | 'PENALTY_SCORED' | 'PENALTY_MISSED' | 'GOALKEEPER_SAVE' | 'SUBSTITUTION' | 'YELLOW_CARD' | 'RED_CARD' | 'INJURY';
 
 interface Team { id: string; name: string; suburbName: string; }
-interface Fixture { id: string; competitionId: string; matchNumber: number; status: string; homeTeam: Team; awayTeam: Team; result: { homeGoals: number | null; awayGoals: number | null; status: string } | null; }
+interface Fixture { id: string; competitionId: string; matchNumber: number; status: string; phase: string; homeTeam: Team; awayTeam: Team; result: { homeGoals: number | null; awayGoals: number | null; status: string } | null; }
 interface Competition { id: string; code: string; fixtures: Fixture[]; }
 interface Tournament { id: string; name: string; seasonLabel?: string | null; status?: string; competitions: Competition[]; }
 interface Registration { status: 'ACTIVE' | 'INACTIVE'; player: { id: string; fullName: string }; team: Team; }
 interface Lineup { id: string; playerId: string; teamId: string; role: LineupRole; isCaptain: boolean; isGoalkeeper: boolean; shirtNumber: number | null; player: { id: string; fullName: string }; team: Team; }
-interface Event { id: string; type: EventType; minute: number; addedTime: number | null; notes: string | null; createdAt: string; team: Team; player: { id: string; fullName: string } | null; relatedPlayer: { id: string; fullName: string } | null; }
-interface Matchday { id: string; status: string; homeTeam: Team; awayTeam: Team; result: Fixture['result']; lineups: Lineup[]; events: Event[]; }
+interface Event { id: string; type: EventType; period: 'FIRST_HALF' | 'SECOND_HALF'; minute: number; addedTime: number | null; notes: string | null; createdAt: string; team: Team; player: { id: string; fullName: string } | null; relatedPlayer: { id: string; fullName: string } | null; }
+interface Matchday { id: string; status: string; phase: 'NOT_STARTED' | 'FIRST_HALF' | 'HALF_TIME' | 'SECOND_HALF' | 'FULL_TIME'; homeTeam: Team; awayTeam: Team; result: Fixture['result']; lineups: Lineup[]; events: Event[]; }
 interface LineupDraft { playerId: string; teamId: string; role: LineupRole; isCaptain: boolean; isGoalkeeper: boolean; shirtNumber?: number; }
 
 const eventTypes: Array<{ value: EventType; label: string }> = [
@@ -35,13 +35,21 @@ function canManageMatchday(roles: string[]): boolean {
   return roles.some((role) => ['SUPER_ADMIN', 'COMMITTEE_ADMIN', 'RESULT_RECORDER'].includes(role));
 }
 
+function phaseLabel(phase: Matchday['phase']): string {
+  return phase === 'NOT_STARTED' ? 'Not started' : phase === 'FIRST_HALF' ? 'First half' : phase === 'HALF_TIME' ? 'Half-time' : phase === 'SECOND_HALF' ? 'Second half' : 'Full-time';
+}
+
+function eventTimeLabel(event: Event): string {
+  return `${event.minute}${event.addedTime ? `+${event.addedTime}` : ''}' (${event.period === 'FIRST_HALF' ? '1H' : '2H'})`;
+}
+
 export default function LiveMatchdayPage() {
   const [tournament, setTournament] = useState<Tournament | null>(null);
   const [selectedFixtureId, setSelectedFixtureId] = useState('');
   const [matchday, setMatchday] = useState<Matchday | null>(null);
   const [roster, setRoster] = useState<Registration[]>([]);
   const [lineupDraft, setLineupDraft] = useState<Record<string, LineupDraft>>({});
-  const [eventDraft, setEventDraft] = useState({ type: 'GOAL' as EventType, teamId: '', playerId: '', relatedPlayerId: '', minute: '1', addedTime: '', notes: '' });
+  const [eventDraft, setEventDraft] = useState({ type: 'GOAL' as EventType, teamId: '', playerId: '', relatedPlayerId: '', minute: '', addedTime: '', notes: '' });
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
@@ -184,6 +192,17 @@ export default function LiveMatchdayPage() {
     } catch (error) { setError(error instanceof Error ? error.message : 'The match could not be started.'); } finally { setBusy(false); }
   }
 
+  async function changeMatchPhase(endpoint: 'half-time' | 'second-half' | 'full-time', successMessage: string): Promise<void> {
+    const token = getStoredAuthToken();
+    if (!token || !selectedFixtureId || !canManageMatch) return;
+    setBusy(true); setMessage(''); setError('');
+    try {
+      await apiRequest(`/fixtures/${selectedFixtureId}/${endpoint}`, { method: 'POST' }, token);
+      setMessage(successMessage);
+      await refresh();
+    } catch (error) { setError(error instanceof Error ? error.message : 'The match phase could not be changed.'); } finally { setBusy(false); }
+  }
+
   async function addEvent(): Promise<void> {
     const token = getStoredAuthToken();
     if (!token || !selectedFixtureId) return;
@@ -194,9 +213,9 @@ export default function LiveMatchdayPage() {
     setBusy(true); setMessage(''); setError('');
     try {
       await apiRequest(`/fixtures/${selectedFixtureId}/events`, { method: 'POST', body: JSON.stringify({ ...eventDraft, minute: Number(eventDraft.minute), addedTime: eventDraft.addedTime ? Number(eventDraft.addedTime) : undefined, relatedPlayerId: eventDraft.relatedPlayerId || undefined, notes: eventDraft.notes || undefined }) }, token);
-      setMessage('Live event recorded and player statistics updated.');
+      setMessage('Live event recorded with the match time and player statistics updated.');
       await loadFixture(selectedFixtureId, token);
-      setEventDraft((current) => ({ ...current, playerId: '', relatedPlayerId: '', notes: '' }));
+      setEventDraft((current) => ({ ...current, playerId: '', relatedPlayerId: '', minute: '', addedTime: '', notes: '' }));
     } catch (error) { setError(error instanceof Error ? error.message : 'Event could not be recorded. Check the selected player and event details.'); } finally { setBusy(false); }
   }
 
@@ -235,7 +254,7 @@ export default function LiveMatchdayPage() {
       {matchday && selectedFixture && <>
         <section className="rounded-2xl bg-pitch-900 p-4 text-white shadow-soft sm:p-7">
           <div className="flex items-start justify-between gap-3">
-            <p className="text-xs font-bold uppercase tracking-[0.15em] text-coral">{selectedFixture.code} · Match {selectedFixture.matchNumber} · {matchday.status.replaceAll('_', ' ')}</p>
+            <p className="text-xs font-bold uppercase tracking-[0.15em] text-coral">{selectedFixture.code} · Match {selectedFixture.matchNumber} · {phaseLabel(matchday.phase)}</p>
             <Activity className="shrink-0 text-coral" size={24} />
           </div>
           <div className="mt-4 grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 text-center sm:flex sm:flex-wrap sm:items-center sm:justify-start sm:gap-4 sm:text-left">
@@ -245,8 +264,13 @@ export default function LiveMatchdayPage() {
           </div>
           {canManageMatch && (
             <div className="mt-5 flex flex-col gap-2.5 sm:flex-row sm:flex-wrap sm:gap-3">
-              <button className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-coral px-4 py-2.5 text-sm font-bold text-pitch-950 transition disabled:opacity-50 sm:w-auto" disabled={busy || lineupLocked || lineupValidation.issues.length > 0} onClick={() => void saveLineup()} type="button"><Save size={16} />Save lineup</button>
-              <button className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl border border-white/20 px-4 py-2.5 text-sm font-bold text-white transition disabled:opacity-40 sm:w-auto" disabled={busy || lineupLocked || lineupValidation.issues.length > 0} onClick={() => void startMatch()} type="button"><Play size={16} />Start match</button>
+              {matchday.phase === 'NOT_STARTED' && <>
+                <button className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-coral px-4 py-2.5 text-sm font-bold text-pitch-950 transition disabled:opacity-50 sm:w-auto" disabled={busy || lineupLocked || lineupValidation.issues.length > 0} onClick={() => void saveLineup()} type="button"><Save size={16} />Save lineup</button>
+                <button className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl border border-white/20 px-4 py-2.5 text-sm font-bold text-white transition disabled:opacity-40 sm:w-auto" disabled={busy || lineupValidation.issues.length > 0} onClick={() => void startMatch()} type="button"><Play size={16} />Start first half</button>
+              </>}
+              {matchday.phase === 'FIRST_HALF' && <button className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-coral px-4 py-2.5 text-sm font-bold text-pitch-950 transition disabled:opacity-50 sm:w-auto" disabled={busy} onClick={() => void changeMatchPhase('half-time', 'First half ended. Match is now at half-time.')} type="button"><Pause size={16} />End first half</button>}
+              {matchday.phase === 'HALF_TIME' && <button className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-coral px-4 py-2.5 text-sm font-bold text-pitch-950 transition disabled:opacity-50 sm:w-auto" disabled={busy} onClick={() => void changeMatchPhase('second-half', 'Second half started.')} type="button"><Play size={16} />Start second half</button>}
+              {matchday.phase === 'SECOND_HALF' && <button className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-coral px-4 py-2.5 text-sm font-bold text-pitch-950 transition disabled:opacity-50 sm:w-auto" disabled={busy} onClick={() => void changeMatchPhase('full-time', 'Match ended. Enter and submit the official result.')} type="button"><Square size={16} />End match</button>}
             </div>
           )}
         </section>
@@ -298,20 +322,27 @@ export default function LiveMatchdayPage() {
           ))}
         </section>
 
-        {matchday.status !== 'IN_PROGRESS' && matchday.status !== 'COMPLETED' && (
+        {matchday.phase === 'NOT_STARTED' && (
           <section className={`rounded-2xl border p-4 shadow-soft sm:p-5 ${lineupValidation.issues.length > 0 ? 'border-amber-200 bg-amber-50' : 'border-emerald-200 bg-emerald-50'}`}>
             <p className={`text-xs font-bold uppercase tracking-[0.14em] ${lineupValidation.issues.length > 0 ? 'text-amber-700' : 'text-emerald-700'}`}>Lineup readiness</p>
             {lineupValidation.issues.length > 0 ? <ul className="mt-2 space-y-1 text-sm font-medium text-amber-800">{lineupValidation.issues.map((issue) => <li key={issue}>• {issue}</li>)}</ul> : <p className="mt-2 text-sm font-medium text-emerald-800">Both teams have valid starting elevens and designated goalkeepers.</p>}
           </section>
         )}
 
-        {matchday.status === 'IN_PROGRESS' && (
+        {matchday.phase === 'HALF_TIME' && (
+          <section className="rounded-2xl border border-amber-200 bg-amber-50 p-4 shadow-soft sm:p-5">
+            <p className="text-xs font-bold uppercase tracking-[0.14em] text-amber-700">Half-time</p>
+            <p className="mt-2 text-sm font-medium text-amber-800">Live event entry is paused. Confirm the break, then start the second half when play resumes.</p>
+          </section>
+        )}
+
+        {matchday.status === 'IN_PROGRESS' && (matchday.phase === 'FIRST_HALF' || matchday.phase === 'SECOND_HALF') && (
           <section className="rounded-2xl border border-coral/40 bg-white p-4 shadow-soft sm:p-5">
             <div className="flex items-center gap-3">
               <Activity className="shrink-0 text-coral" size={20} />
               <div className="min-w-0">
                 <p className="text-xs font-bold uppercase tracking-[0.14em] text-coral">Live event entry</p>
-                <h3 className="mt-1 text-lg font-bold text-pitch-950 sm:text-xl">Record what happens on the field.</h3>
+                <h3 className="mt-1 text-lg font-bold text-pitch-950 sm:text-xl">Record what happens in the {matchday.phase === 'FIRST_HALF' ? 'first' : 'second'} half.</h3>
               </div>
             </div>
             <div className="mt-4 grid gap-2 sm:grid-cols-2">
@@ -320,17 +351,18 @@ export default function LiveMatchdayPage() {
             <div className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
               <select className="min-h-[44px] rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm" value={eventDraft.type} onChange={(event) => setEventDraft({ ...eventDraft, type: event.target.value as EventType, playerId: '', relatedPlayerId: '' })}>{eventTypes.map((type) => <option key={type.value} value={type.value}>{type.label}</option>)}</select>
               <select className="min-h-[44px] rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm" value={eventDraft.teamId} onChange={(event) => setEventDraft({ ...eventDraft, teamId: event.target.value, playerId: '', relatedPlayerId: '' })}><option value="">Select team</option><option value={matchday.homeTeam.id}>{matchday.homeTeam.name}</option><option value={matchday.awayTeam.id}>{matchday.awayTeam.name}</option></select>
-              <input className="min-h-[44px] rounded-xl border border-slate-200 px-3 py-2.5 text-sm" min="0" max="130" placeholder="Minute" type="number" value={eventDraft.minute} onChange={(event) => setEventDraft({ ...eventDraft, minute: event.target.value })} />
+              <input className="min-h-[44px] rounded-xl border border-slate-200 px-3 py-2.5 text-sm" min="1" max="130" placeholder="Match minute" required type="number" value={eventDraft.minute} onChange={(event) => setEventDraft({ ...eventDraft, minute: event.target.value })} />
+              <input className="min-h-[44px] rounded-xl border border-slate-200 px-3 py-2.5 text-sm" min="1" max="30" placeholder="Stoppage time (optional)" type="number" value={eventDraft.addedTime} onChange={(event) => setEventDraft({ ...eventDraft, addedTime: event.target.value })} />
               <select className="min-h-[44px] rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm" value={eventDraft.playerId} onChange={(event) => setEventDraft({ ...eventDraft, playerId: event.target.value })}><option value="">Select player</option>{eventPlayers.map((registration) => <option key={registration.player.id} value={registration.player.id}>{registration.player.fullName}</option>)}</select>
               {(eventDraft.type === 'SUBSTITUTION' || eventDraft.type === 'GOAL') && <select className="min-h-[44px] rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm" value={eventDraft.relatedPlayerId} onChange={(event) => setEventDraft({ ...eventDraft, relatedPlayerId: event.target.value })}><option value="">{eventDraft.type === 'GOAL' ? 'Assist (optional)' : 'Player leaving'}</option>{selectedTeamPlayers.filter((registration) => registration.player.id !== eventDraft.playerId && (eventDraft.type !== 'SUBSTITUTION' || activePlayerIds(eventDraft.teamId).has(registration.player.id))).map((registration) => <option key={registration.player.id} value={registration.player.id}>{registration.player.fullName}</option>)}</select>}
               <input className="min-h-[44px] rounded-xl border border-slate-200 px-3 py-2.5 text-sm" placeholder="Optional note" value={eventDraft.notes} onChange={(event) => setEventDraft({ ...eventDraft, notes: event.target.value })} />
             </div>
             {eventDraft.type === 'SUBSTITUTION' && eventDraft.teamId && substitutionsUsed(eventDraft.teamId) >= 5 && <p className="mt-3 text-sm font-medium text-red-600">This team has used all five substitutions.</p>}
-            <button className="mt-4 min-h-[46px] w-full rounded-xl bg-pitch-900 px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-pitch-800 disabled:opacity-50 sm:w-auto" disabled={busy || !eventDraft.teamId || !eventDraft.playerId || (eventDraft.type === 'SUBSTITUTION' && substitutionsUsed(eventDraft.teamId) >= 5)} onClick={() => void addEvent()} type="button">Record event</button>
+            <button className="mt-4 min-h-[46px] w-full rounded-xl bg-pitch-900 px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-pitch-800 disabled:opacity-50 sm:w-auto" disabled={busy || !eventDraft.minute || !eventDraft.teamId || !eventDraft.playerId || (eventDraft.type === 'SUBSTITUTION' && substitutionsUsed(eventDraft.teamId) >= 5)} onClick={() => void addEvent()} type="button">Record event</button>
             <div className="mt-6 space-y-2">
               {matchday.events.map((event) => (
                 <div className="flex items-start gap-3 rounded-xl bg-slate-50 p-3 text-sm" key={event.id}>
-                  <span className="w-11 shrink-0 font-bold text-coral">{event.minute}&apos;</span>
+                  <span className="w-14 shrink-0 font-bold text-coral">{eventTimeLabel(event)}</span>
                   <div className="min-w-0 flex-1">
                     <p className="break-words font-semibold text-pitch-950">{eventLabels[event.type]} · {event.player?.fullName}</p>
                     <p className="break-words text-xs text-slate-500">{event.team.name}{event.relatedPlayer ? ` · ${event.relatedPlayer.fullName}` : ''}{event.notes ? ` · ${event.notes}` : ''}</p>

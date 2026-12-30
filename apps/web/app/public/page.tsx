@@ -16,6 +16,7 @@ interface Fixture {
   kickOffTime: string | null;
   venue: string | null;
   status: string;
+  phase: string;
   homeTeam: Team;
   awayTeam: Team;
   result: { homeGoals: number | null; awayGoals: number | null; referee: string | null; remarks: string | null } | null;
@@ -67,6 +68,7 @@ function isLive(fixture: Fixture): boolean {
 }
 
 function fixtureTimeLabel(fixture: Fixture): string {
+  if (fixture.phase === 'HALF_TIME') return 'Half-time';
   if (isLive(fixture)) return 'Live now';
   if (fixture.result) return 'Full time';
   return fixture.kickOffTime || 'Time TBA';
@@ -153,7 +155,7 @@ export default function PublicCompetitionPage() {
             <aside className="rounded-2xl border border-white/10 bg-white/8 p-3 sm:p-5" aria-label="Matchday summary">
               {liveMatches[0] ? (
                 <>
-                  <div className="flex items-center justify-between gap-3"><p className="text-xs font-bold uppercase tracking-[0.16em] text-coral">Live now</p><span className="inline-flex items-center gap-1.5 text-xs font-bold text-white"><span className="h-2 w-2 animate-pulse rounded-full bg-coral" /> Updating live</span></div>
+                  <div className="flex items-center justify-between gap-3"><p className="text-xs font-bold uppercase tracking-[0.16em] text-coral">{liveMatches[0].phase === 'HALF_TIME' ? 'Half-time' : 'Live now'}</p><span className="inline-flex items-center gap-1.5 text-xs font-bold text-white"><span className="h-2 w-2 animate-pulse rounded-full bg-coral" /> Updating live</span></div>
                   <div className="mt-5 grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 text-center"><p className="break-words text-sm font-bold sm:text-base">{liveMatches[0].homeTeam.name}</p><p className="rounded-lg bg-white/10 px-3 py-2 text-2xl font-extrabold">{liveMatches[0].result?.homeGoals ?? 0} – {liveMatches[0].result?.awayGoals ?? 0}</p><p className="break-words text-sm font-bold sm:text-base">{liveMatches[0].awayTeam.name}</p></div>
                   <Link className="mt-5 inline-flex items-center gap-1 text-sm font-bold text-coral" href="/public/live">Open live scores <ArrowRight size={15} /></Link>
                 </>

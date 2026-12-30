@@ -1,5 +1,5 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
-import { MatchEventType, Prisma } from '@prisma/client';
+import { MatchEventType, MatchPeriod, MatchPhase, Prisma } from '@prisma/client';
 import { PrismaService } from '../database/prisma.service';
 import { CreateMatchEventDto } from './dto/create-match-event.dto';
 import { UpdateMatchEventDto } from './dto/update-match-event.dto';
@@ -22,7 +22,8 @@ export class MatchEventsService {
   async create(fixtureId: string, dto: CreateMatchEventDto, userId: string) {
     const fixture = await this.loadFixture(fixtureId);
     this.ensureEditable(fixture);
-    this.validateEvent(fixture, dto);
+    const period = this.periodForPhase(fixture.phase);
+    this.validateEvent(fixture, dto, undefined, period);
 
     return this.prisma.$transaction(async (transaction) => {
       const event = await transaction.matchEvent.create({
@@ -31,6 +32,7 @@ export class MatchEventsService {
           teamId: dto.teamId,
           playerId: dto.playerId,
           relatedPlayerId: dto.relatedPlayerId,
+          period,
           type: dto.type,
           minute: dto.minute,
           addedTime: dto.addedTime,
@@ -63,7 +65,7 @@ export class MatchEventsService {
       throw new NotFoundException('Match event not found');
     }
     this.ensureEditable(existing.fixture);
-    this.validateEvent(existing.fixture, dto, eventId);
+    this.validateEvent(existing.fixture, dto, eventId, existing.period);
 
     return this.prisma.$transaction(async (transaction) => {
       await this.applyStatsDelta(transaction, existing, -1);
@@ -164,9 +166,9 @@ export class MatchEventsService {
     return fixture;
   }
 
-  private ensureEditable(fixture: { status: string; result: { status: string } | null }): void {
-    if (fixture.status !== 'IN_PROGRESS') {
-      throw new ConflictException('The match must be in progress before live events can be changed');
+  private ensureEditable(fixture: { status: string; phase: MatchPhase; result: { status: string } | null }): void {
+    if (fixture.status !== 'IN_PROGRESS' || (fixture.phase !== MatchPhase.FIRST_HALF && fixture.phase !== MatchPhase.SECOND_HALF)) {
+      throw new ConflictException('Live events can only be recorded during the first or second half');
     }
     if (fixture.result?.status === 'SUBMITTED' || fixture.result?.status === 'APPROVED') {
       throw new ConflictException('Events cannot be changed after the result is submitted');
@@ -174,9 +176,10 @@ export class MatchEventsService {
   }
 
   private validateEvent(
-    fixture: { homeTeamId: string; awayTeamId: string; lineups: Array<{ teamId: string; playerId: string; role: string; isGoalkeeper: boolean }>; events: Array<{ id: string; teamId: string; playerId: string | null; relatedPlayerId: string | null; type: MatchEventType; minute: number; createdAt: Date }> },
+    fixture: { homeTeamId: string; awayTeamId: string; lineups: Array<{ teamId: string; playerId: string; role: string; isGoalkeeper: boolean }>; events: Array<{ id: string; teamId: string; playerId: string | null; relatedPlayerId: string | null; period: MatchPeriod; type: MatchEventType; minute: number; createdAt: Date }> },
     dto: CreateMatchEventDto,
-    ignoredEventId?: string
+    ignoredEventId?: string,
+    period: MatchPeriod = MatchPeriod.FIRST_HALF
   ): void {
     const teamIds = new Set([fixture.homeTeamId, fixture.awayTeamId]);
     if (!teamIds.has(dto.teamId)) {
@@ -210,8 +213,8 @@ export class MatchEventsService {
     }
     const activePlayers = new Set(fixture.lineups.filter((lineup) => lineup.teamId === dto.teamId && lineup.role === 'STARTER').map((lineup) => lineup.playerId));
     fixture.events
-      .filter((event) => event.id !== ignoredEventId && event.teamId === dto.teamId && event.minute <= dto.minute)
-      .sort((left, right) => left.minute - right.minute || left.createdAt.getTime() - right.createdAt.getTime())
+      .filter((event) => event.id !== ignoredEventId && event.teamId === dto.teamId && this.eventIsBeforeOrAt(event, period, dto.minute))
+      .sort((left, right) => this.eventOrder(left) - this.eventOrder(right))
       .forEach((event) => {
         if (event.type === 'SUBSTITUTION' && event.playerId && event.relatedPlayerId) {
           activePlayers.delete(event.relatedPlayerId);
@@ -221,8 +224,8 @@ export class MatchEventsService {
     if (dto.type === 'SUBSTITUTION') {
       const substitutedOutPlayers = new Set(
         fixture.events
-          .filter((event) => event.id !== ignoredEventId && event.teamId === dto.teamId && event.type === 'SUBSTITUTION' && event.minute <= dto.minute)
-          .sort((left, right) => left.minute - right.minute || left.createdAt.getTime() - right.createdAt.getTime())
+          .filter((event) => event.id !== ignoredEventId && event.teamId === dto.teamId && event.type === 'SUBSTITUTION' && this.eventIsBeforeOrAt(event, period, dto.minute))
+          .sort((left, right) => this.eventOrder(left) - this.eventOrder(right))
           .flatMap((event) => event.relatedPlayerId ? [event.relatedPlayerId] : [])
       );
       if (substitutedOutPlayers.has(dto.playerId)) {
@@ -245,13 +248,29 @@ export class MatchEventsService {
     }
   }
 
-  private eventSnapshot(event: { id: string; fixtureId: string; teamId: string; playerId: string | null; relatedPlayerId: string | null; type: MatchEventType; minute: number; addedTime: number | null; notes: string | null }): Prisma.InputJsonObject {
+  private periodForPhase(phase: MatchPhase): MatchPeriod {
+    if (phase === MatchPhase.FIRST_HALF) return MatchPeriod.FIRST_HALF;
+    if (phase === MatchPhase.SECOND_HALF) return MatchPeriod.SECOND_HALF;
+    throw new ConflictException('Live events cannot be recorded during half-time or after full-time');
+  }
+
+  private eventIsBeforeOrAt(event: { period: MatchPeriod; minute: number }, period: MatchPeriod, minute: number): boolean {
+    if (period === MatchPeriod.FIRST_HALF) return event.period === MatchPeriod.FIRST_HALF && event.minute <= minute;
+    return event.period === MatchPeriod.FIRST_HALF || event.period === MatchPeriod.SECOND_HALF && event.minute <= minute;
+  }
+
+  private eventOrder(event: { period: MatchPeriod; minute: number; createdAt: Date }): number {
+    return (event.period === MatchPeriod.SECOND_HALF ? 1_000_000_000_000_000 : 0) + event.minute * 1_000_000_000_000 + event.createdAt.getTime();
+  }
+
+  private eventSnapshot(event: { id: string; fixtureId: string; teamId: string; playerId: string | null; relatedPlayerId: string | null; period: MatchPeriod; type: MatchEventType; minute: number; addedTime: number | null; notes: string | null }): Prisma.InputJsonObject {
     return {
       id: event.id,
       fixtureId: event.fixtureId,
       teamId: event.teamId,
       playerId: event.playerId,
       relatedPlayerId: event.relatedPlayerId,
+      period: event.period,
       type: event.type,
       minute: event.minute,
       addedTime: event.addedTime,

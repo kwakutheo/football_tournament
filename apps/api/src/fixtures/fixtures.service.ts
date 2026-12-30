@@ -1,5 +1,5 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
-import { FixtureStatus, LineupRole, Prisma } from '@prisma/client';
+import { FixtureStatus, LineupRole, MatchPhase, Prisma } from '@prisma/client';
 import { PrismaService } from '../database/prisma.service';
 import { SaveLineupDto } from './dto/save-lineup.dto';
 import { UpdateFixtureDto } from './dto/update-fixture.dto';
@@ -44,6 +44,7 @@ export class FixturesService {
                 competitionId: true,
                 matchNumber: true,
                 status: true,
+                phase: true,
                 homeTeam: true,
                 awayTeam: true,
                 result: { select: { homeGoals: true, awayGoals: true, status: true } }
@@ -229,8 +230,11 @@ export class FixturesService {
     if (!fixture) {
       throw new NotFoundException('Fixture not found');
     }
-    if (fixture.status === 'CANCELLED' || fixture.status === 'COMPLETED') {
+    if (fixture.status !== FixtureStatus.SCHEDULED && fixture.status !== FixtureStatus.POSTPONED) {
       throw new ConflictException('This fixture cannot be started');
+    }
+    if (fixture.phase !== MatchPhase.NOT_STARTED) {
+      throw new ConflictException('This fixture has already entered matchday operations');
     }
     if (fixture.lineups.length === 0) {
       throw new ConflictException('Save the match-day lineups before starting the match');
@@ -244,8 +248,9 @@ export class FixturesService {
         throw new ConflictException('Each team must have a designated starting goalkeeper before the match can start');
       }
     }
+    const startedAt = new Date();
     await this.prisma.$transaction(async (transaction) => {
-      await transaction.fixture.update({ where: { id: fixtureId }, data: { status: FixtureStatus.IN_PROGRESS } });
+      await transaction.fixture.update({ where: { id: fixtureId }, data: { status: FixtureStatus.IN_PROGRESS, phase: MatchPhase.FIRST_HALF, firstHalfStartedAt: startedAt } });
       if (!fixture.result) {
         await transaction.matchResult.create({ data: { fixtureId, homeGoals: 0, awayGoals: 0 } });
       }
@@ -255,12 +260,24 @@ export class FixturesService {
           action: 'MATCH_STARTED',
           entityType: 'FIXTURE',
           entityId: fixtureId,
-          oldValues: { status: fixture.status },
-          newValues: { status: FixtureStatus.IN_PROGRESS }
+          oldValues: { status: fixture.status, phase: fixture.phase },
+          newValues: { status: FixtureStatus.IN_PROGRESS, phase: MatchPhase.FIRST_HALF }
         }
       });
     });
     return this.matchday(fixtureId);
+  }
+
+  async halfTime(fixtureId: string, userId: string) {
+    return this.transitionPhase(fixtureId, userId, MatchPhase.FIRST_HALF, MatchPhase.HALF_TIME, 'MATCH_HALF_TIME', 'The first half has already ended');
+  }
+
+  async startSecondHalf(fixtureId: string, userId: string) {
+    return this.transitionPhase(fixtureId, userId, MatchPhase.HALF_TIME, MatchPhase.SECOND_HALF, 'SECOND_HALF_STARTED', 'The match is not at half-time');
+  }
+
+  async finish(fixtureId: string, userId: string) {
+    return this.transitionPhase(fixtureId, userId, MatchPhase.SECOND_HALF, MatchPhase.FULL_TIME, 'MATCH_FULL_TIME', 'The second half must be started before ending the match', FixtureStatus.AWAITING_RESULT);
   }
 
   async update(fixtureId: string, dto: UpdateFixtureDto, userId: string) {
@@ -330,6 +347,44 @@ export class FixturesService {
       });
       return published;
     });
+  }
+
+  private async transitionPhase(
+    fixtureId: string,
+    userId: string,
+    expectedPhase: MatchPhase,
+    nextPhase: MatchPhase,
+    action: string,
+    conflictMessage: string,
+    nextStatus?: FixtureStatus
+  ) {
+    const fixture = await this.prisma.fixture.findUnique({ where: { id: fixtureId }, select: { id: true, status: true, phase: true } });
+    if (!fixture) {
+      throw new NotFoundException('Fixture not found');
+    }
+    if (fixture.status !== FixtureStatus.IN_PROGRESS || fixture.phase !== expectedPhase) {
+      throw new ConflictException(conflictMessage);
+    }
+    const changedAt = new Date();
+    const data: Prisma.FixtureUpdateInput = { phase: nextPhase };
+    if (nextStatus) data.status = nextStatus;
+    if (nextPhase === MatchPhase.HALF_TIME) data.halfTimeAt = changedAt;
+    if (nextPhase === MatchPhase.SECOND_HALF) data.secondHalfStartedAt = changedAt;
+    if (nextPhase === MatchPhase.FULL_TIME) data.fullTimeAt = changedAt;
+    await this.prisma.$transaction(async (transaction) => {
+      await transaction.fixture.update({ where: { id: fixtureId }, data });
+      await transaction.auditLog.create({
+        data: {
+          userId,
+          action,
+          entityType: 'FIXTURE',
+          entityId: fixtureId,
+          oldValues: { status: fixture.status, phase: fixture.phase },
+          newValues: { status: nextStatus ?? fixture.status, phase: nextPhase }
+        }
+      });
+    });
+    return this.matchday(fixtureId);
   }
 
   private async getFixture(fixtureId: string) {
