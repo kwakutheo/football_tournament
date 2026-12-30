@@ -74,7 +74,9 @@ export async function apiRequest<T>(path: string, init?: RequestInit, token?: st
   });
 
   if (!response.ok) {
-    throw new Error(`API request failed with status ${response.status}`);
+    const payload = await response.json().catch(() => null) as { message?: string | string[] } | null;
+    const message = Array.isArray(payload?.message) ? payload.message.join(', ') : payload?.message;
+    throw new Error(message || `API request failed with status ${response.status}`);
   }
 
   return response.json() as Promise<T>;

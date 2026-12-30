@@ -114,7 +114,7 @@ export default function LiveMatchdayPage() {
       await apiRequest(`/fixtures/${selectedFixtureId}/lineup`, { method: 'POST', body: JSON.stringify({ entries: Object.values(lineupDraft) }) }, token);
       setMessage('Match-day lineup saved.');
       await loadFixture(selectedFixtureId, token);
-    } catch { setError('Lineup could not be saved. Check active registrations and captain selections.'); } finally { setBusy(false); }
+    } catch (error) { setError(error instanceof Error ? error.message : 'Lineup could not be saved. Check active registrations and captain selections.'); } finally { setBusy(false); }
   }
 
   async function startMatch(): Promise<void> {
@@ -125,7 +125,7 @@ export default function LiveMatchdayPage() {
       await apiRequest(`/fixtures/${selectedFixtureId}/start`, { method: 'POST' }, token);
       setMessage('Match started. Live events can now be recorded.');
       await refresh();
-    } catch { setError('The match could not be started. Save the lineup first.'); } finally { setBusy(false); }
+    } catch (error) { setError(error instanceof Error ? error.message : 'The match could not be started.'); } finally { setBusy(false); }
   }
 
   async function addEvent(): Promise<void> {
