@@ -263,24 +263,24 @@ export default function PublicCompetitionPage() {
             {sortedFixtures.length > 6 && <Link className="mt-4 inline-flex items-center gap-1 text-sm font-bold text-pitch-700" href="/public/reports">See all published results <ArrowRight size={15} /></Link>}
           </div>
 
-          <div className="min-w-0 rounded-2xl bg-coral p-5 text-pitch-950 sm:p-6">
+          <div className="min-w-0 space-y-5">
+            <div className="rounded-2xl bg-coral p-4 text-pitch-950 sm:p-5">
             <Activity size={22} />
             <p className="mt-4 text-xs font-bold uppercase tracking-[0.16em] text-pitch-900/60">Matchday update</p>
             <h2 className="mt-1.5 text-xl font-extrabold sm:text-2xl">What is happening?</h2>
-            <div className="mt-5 space-y-3">
-              <div className="rounded-xl bg-white/55 p-4"><p className="text-2xl font-extrabold">{upcoming.length}</p><p className="mt-1 text-sm font-semibold text-pitch-900/70">matches still to play</p></div>
-              <div className="rounded-xl bg-white/55 p-4"><p className="text-2xl font-extrabold">{liveMatches.length}</p><p className="mt-1 text-sm font-semibold text-pitch-900/70">matches live now</p></div>
-              <div className="rounded-xl bg-white/55 p-4"><p className="text-2xl font-extrabold">{competition.teams.length}</p><p className="mt-1 text-sm font-semibold text-pitch-900/70">teams in this competition</p></div>
+            <div className="mt-4 grid gap-3 lg:grid-cols-3 lg:gap-2">
+              <div className="rounded-xl bg-white/55 p-3 lg:p-2.5"><p className="text-2xl font-extrabold">{upcoming.length}</p><p className="mt-1 text-sm font-semibold text-pitch-900/70">matches still to play</p></div>
+              <div className="rounded-xl bg-white/55 p-3 lg:p-2.5"><p className="text-2xl font-extrabold">{liveMatches.length}</p><p className="mt-1 text-sm font-semibold text-pitch-900/70">matches live now</p></div>
+              <div className="rounded-xl bg-white/55 p-3 lg:p-2.5"><p className="text-2xl font-extrabold">{competition.teams.length}</p><p className="mt-1 text-sm font-semibold text-pitch-900/70">teams in this competition</p></div>
             </div>
-          </div>
-        </section>
+            </div>
 
-        <section className="mt-5" id="live">
-          <div className="rounded-2xl bg-pitch-900 p-4 text-white shadow-soft sm:p-6">
+            <section className="rounded-2xl bg-pitch-900 p-4 text-white shadow-soft sm:p-5" id="live">
             <div className="flex items-center justify-between gap-3 border-b border-white/10 pb-4"><div><p className="text-xs font-bold uppercase tracking-[0.16em] text-coral">Live scores</p><h2 className="mt-1.5 text-xl font-extrabold sm:text-2xl">Follow the match now</h2></div><Radio className="text-coral" size={21} /></div>
             {liveMatches.length === 0 ? <p className="mt-4 rounded-xl bg-white/5 p-4 text-sm text-white/60">No matches are live right now.</p> : <div className="mt-4 grid gap-3 sm:grid-cols-2">{liveMatches.map((fixture) => <Link className="rounded-xl border border-white/10 bg-white/5 p-4 transition hover:bg-white/10" href="/public/live" key={fixture.id}><p className="text-xs font-bold uppercase tracking-[0.1em] text-coral">Match {fixture.matchNumber} · Live</p><div className="mt-3 grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 text-sm font-bold"><span>{fixture.homeTeam.name}</span><span className="rounded-lg bg-white/10 px-2.5 py-1 text-lg">{fixture.result?.homeGoals ?? 0} – {fixture.result?.awayGoals ?? 0}</span><span className="text-right">{fixture.awayTeam.name}</span></div></Link>)}</div>}
-           </div>
-         </section>
+            </section>
+          </div>
+        </section>
 
         <section className="mt-5 grid gap-5 lg:grid-cols-2" id="players">
           <div className="min-w-0 rounded-2xl bg-pitch-900 p-5 text-white sm:p-6">
