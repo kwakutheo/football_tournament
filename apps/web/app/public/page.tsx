@@ -169,7 +169,7 @@ export default function PublicCompetitionPage() {
           </div>
         </section>
 
-        <section className="mt-5 grid gap-5 lg:grid-cols-[1.1fr_.9fr]" id="tables">
+        <section className="mt-5 grid gap-5" id="tables">
           <div className="min-w-0 rounded-2xl border border-pitch-900/10 bg-white p-4 shadow-soft sm:p-6">
             <div className="flex items-end justify-between gap-3 border-b border-slate-100 pb-4"><div><p className="text-xs font-bold uppercase tracking-[0.16em] text-coral">{competition.code === 'JUNIOR' ? 'Junior' : 'Senior'} competition</p><h2 className="mt-1.5 text-xl font-extrabold sm:text-2xl">League table</h2></div><span className="text-xs font-semibold text-slate-400">Updated from results</span></div>
             {competition.standings.length === 0 ? <p className="mt-5 rounded-xl bg-slate-50 p-5 text-sm text-slate-500">The league table will appear after approved results are published.</p> : <div className="mt-4 overflow-x-auto pb-1">
