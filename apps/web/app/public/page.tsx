@@ -57,6 +57,7 @@ interface Tournament { id: string; name: string; seasonLabel: string | null; des
 interface FriendlyMatch { id: string; matchDate: string | null; kickOffTime: string | null; venue: string | null; status: string; phase: string; firstHalfStartedAt: string | null; halfTimeAt: string | null; secondHalfStartedAt: string | null; fullTimeAt: string | null; homeTeam: { id: string; name: string }; awayTeam: { id: string; name: string }; result: { homeGoals: number; awayGoals: number } | null; }
 
 const awardLabels: Record<Award['awardType'], string> = { BEST_PLAYER: 'Best player', GOAL_KING: 'Top scorer', BEST_GOALKEEPER: 'Best goalkeeper' };
+const MATCH_HALF_MINUTES = 25;
 
 function dateLabel(value: string | null): string {
   if (!value) return 'Date to be announced';
@@ -77,7 +78,10 @@ function matchClockLabel(match: { phase: string; firstHalfStartedAt: string | nu
   const startedAt = match.phase === 'SECOND_HALF' ? match.secondHalfStartedAt : match.firstHalfStartedAt;
   if (!startedAt || now === 0) return 'LIVE';
   const elapsedMinutes = Math.max(0, Math.floor((now - new Date(startedAt).getTime()) / 60000));
-  return `${match.phase === 'SECOND_HALF' ? 45 + elapsedMinutes + 1 : elapsedMinutes + 1}'`;
+  const playedMinutes = match.phase === 'SECOND_HALF'
+    ? MATCH_HALF_MINUTES + Math.min(elapsedMinutes + 1, MATCH_HALF_MINUTES)
+    : Math.min(elapsedMinutes + 1, MATCH_HALF_MINUTES);
+  return `${playedMinutes}'`;
 }
 
 function fixtureTimeLabel(fixture: Fixture): string {

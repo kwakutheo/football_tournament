@@ -8,6 +8,7 @@ import { PublicHeader } from '../../../components/public-header';
 
 interface LiveEvent { id: string; type: string; period: 'FIRST_HALF' | 'SECOND_HALF'; minute: number; addedTime: number | null; notes: string | null; team: { id: string; name: string }; player: { id: string; fullName: string } | null; relatedPlayer: { id: string; fullName: string } | null; }
 interface LiveMatch { matchType: 'OFFICIAL' | 'FRIENDLY'; id: string; matchNumber: number | null; matchDate: string | null; kickOffTime: string | null; venue: string | null; phase: 'FIRST_HALF' | 'HALF_TIME' | 'SECOND_HALF' | 'FULL_TIME'; firstHalfStartedAt: string | null; halfTimeAt: string | null; secondHalfStartedAt: string | null; fullTimeAt: string | null; competition: { code: string; name: string }; homeTeam: { id: string; name: string; suburbName: string }; awayTeam: { id: string; name: string; suburbName: string }; score: { homeGoals: number; awayGoals: number }; events: LiveEvent[]; }
+const MATCH_HALF_MINUTES = 25;
 
 const eventLabels: Record<string, string> = { GOAL: 'Goal', PENALTY_SCORED: 'Penalty scored', PENALTY_MISSED: 'Penalty missed', GOALKEEPER_SAVE: 'Goalkeeper save', SUBSTITUTION: 'Substitution', YELLOW_CARD: 'Yellow card', RED_CARD: 'Red card', INJURY: 'Injury' };
 
@@ -20,7 +21,10 @@ function matchClockLabel(match: LiveMatch, now: number): string {
   const startedAt = match.phase === 'SECOND_HALF' ? match.secondHalfStartedAt : match.firstHalfStartedAt;
   if (!startedAt || now === 0) return 'LIVE';
   const elapsedMinutes = Math.max(0, Math.floor((now - new Date(startedAt).getTime()) / 60000));
-  return `${match.phase === 'SECOND_HALF' ? 45 + elapsedMinutes + 1 : elapsedMinutes + 1}'`;
+  const playedMinutes = match.phase === 'SECOND_HALF'
+    ? MATCH_HALF_MINUTES + Math.min(elapsedMinutes + 1, MATCH_HALF_MINUTES)
+    : Math.min(elapsedMinutes + 1, MATCH_HALF_MINUTES);
+  return `${playedMinutes}'`;
 }
 
 export default function PublicLivePage() {
