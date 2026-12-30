@@ -4,17 +4,24 @@ import { PrismaService } from '../database/prisma.service';
 import { CorrectPlayerStatsDto } from './dto/correct-player-stats.dto';
 import { MatchStatEntryDto } from './dto/match-stat-entry.dto';
 import { SavePlayerStatsDto } from './dto/save-player-stats.dto';
+import { calculateAutomaticMinutes, MATCH_TOTAL_MINUTES, toMatchMinute } from '../match-events/match-minutes.rules';
 
 @Injectable()
 export class PlayerStatisticsService {
   constructor(private readonly prisma: PrismaService) {}
 
   async getForResult(resultId: string) {
-    const result = await this.prisma.matchResult.findUnique({ where: { id: resultId } });
+    const result = await this.prisma.matchResult.findUnique({
+      where: { id: resultId },
+      include: { fixture: { select: { phase: true } } }
+    });
     if (!result) {
       throw new NotFoundException('Result not found');
     }
     await this.ensureLineupStats(result.fixtureId);
+    if (result.fixture.phase === 'FULL_TIME' && result.status !== 'APPROVED') {
+      await this.recalculateAutomaticMinutes(result.fixtureId);
+    }
     return this.prisma.playerMatchStat.findMany({
       where: { fixture: { result: { id: resultId } } },
       include: { player: true, team: true },
@@ -65,6 +72,9 @@ export class PlayerStatisticsService {
     }
     const result = await this.loadResult(resultId);
     await this.ensureLineupStats(result.fixtureId);
+    if (result.fixture.phase === 'FULL_TIME' && result.status !== 'APPROVED') {
+      await this.recalculateAutomaticMinutes(result.fixtureId);
+    }
     const stats = await this.prisma.playerMatchStat.findMany({ where: { fixtureId: result.fixtureId } });
     const motm = await this.prisma.motmAward.findUnique({ where: { fixtureId: result.fixtureId } });
     if (stats.length === 0 || !motm) {
@@ -101,6 +111,50 @@ export class PlayerStatisticsService {
     });
   }
 
+  async recalculateAutomaticMinutes(fixtureId: string): Promise<void> {
+    await this.prisma.$transaction((transaction) => this.rebuildAutomaticMinutes(transaction, fixtureId, MATCH_TOTAL_MINUTES));
+  }
+
+  async rebuildAutomaticMinutes(
+    transaction: Prisma.TransactionClient,
+    fixtureId: string,
+    finalMinute?: number
+  ): Promise<void> {
+    const [lineups, events] = await Promise.all([
+      transaction.matchLineup.findMany({ where: { fixtureId }, select: { playerId: true, teamId: true, role: true } }),
+      transaction.matchEvent.findMany({
+        where: { fixtureId },
+        select: { type: true, playerId: true, relatedPlayerId: true, period: true, minute: true, addedTime: true, createdAt: true },
+        orderBy: { createdAt: 'asc' }
+      })
+    ]);
+    if (lineups.length === 0) return;
+    const automaticMinutes = calculateAutomaticMinutes(lineups, events, finalMinute ?? this.latestMatchMinute(events));
+    const participatingPlayerIds = new Set(
+      events.flatMap((event) => [event.playerId, event.relatedPlayerId].filter((playerId): playerId is string => Boolean(playerId)))
+    );
+    await transaction.playerMatchStat.createMany({
+      data: lineups.map((lineup) => ({
+        fixtureId,
+        playerId: lineup.playerId,
+        teamId: lineup.teamId,
+        appeared: lineup.role === 'STARTER' || participatingPlayerIds.has(lineup.playerId),
+        minutesPlayed: automaticMinutes.get(lineup.playerId) ?? 0
+      })),
+      skipDuplicates: true
+    });
+    const stats = await transaction.playerMatchStat.findMany({ where: { fixtureId }, select: { id: true, playerId: true } });
+    for (const stat of stats) {
+      await transaction.playerMatchStat.update({
+        where: { id: stat.id },
+        data: {
+          appeared: participatingPlayerIds.has(stat.playerId) || (automaticMinutes.get(stat.playerId) ?? 0) !== 0,
+          minutesPlayed: automaticMinutes.get(stat.playerId) ?? 0
+        }
+      });
+    }
+  }
+
   private async ensureLineupStats(fixtureId: string): Promise<void> {
     const lineups = await this.prisma.matchLineup.findMany({ where: { fixtureId }, select: { playerId: true, teamId: true, role: true } });
     if (lineups.length === 0) return;
@@ -113,6 +167,13 @@ export class PlayerStatisticsService {
       })),
       skipDuplicates: true
     });
+  }
+
+  private latestMatchMinute(events: Array<{ period: 'FIRST_HALF' | 'SECOND_HALF'; minute: number; addedTime: number | null }>): number {
+    return events.reduce(
+      (latestMinute, event) => Math.max(latestMinute, toMatchMinute(event.period, event.minute, event.addedTime ?? 0)),
+      0
+    );
   }
 
   async competitionStatistics(competitionId: string, publishedOnly = false) {

@@ -4,6 +4,8 @@ import { PrismaService } from '../database/prisma.service';
 import { SaveLineupDto } from './dto/save-lineup.dto';
 import { UpdateFixtureDto } from './dto/update-fixture.dto';
 import { buildOfficialFixtures } from './fixture.rules';
+import { PlayerStatisticsService } from '../players/player-statistics.service';
+import { MATCH_TOTAL_MINUTES } from '../match-events/match-minutes.rules';
 
 const fixtureInclude = {
   homeTeam: true,
@@ -19,7 +21,10 @@ const scheduleStatuses: FixtureStatus[] = [
 
 @Injectable()
 export class FixturesService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly playerStatisticsService: PlayerStatisticsService
+  ) {}
 
   async findByCompetition(competitionId: string) {
     await this.ensureCompetition(competitionId);
@@ -401,6 +406,9 @@ export class FixturesService {
     if (nextPhase === MatchPhase.FULL_TIME) data.fullTimeAt = changedAt;
     await this.prisma.$transaction(async (transaction) => {
       await transaction.fixture.update({ where: { id: fixtureId }, data });
+      if (nextPhase === MatchPhase.FULL_TIME) {
+        await this.playerStatisticsService.rebuildAutomaticMinutes(transaction, fixtureId, MATCH_TOTAL_MINUTES);
+      }
       await transaction.auditLog.create({
         data: {
           userId,

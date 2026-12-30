@@ -6,7 +6,7 @@
     "build": "tsc -p tsconfig.build.json",
     "dev": "node --watch --require ts-node/register src/main.ts",
     "start": "node dist/main.js",
-    "test": "npm run build && node --test test/roles.guard.test.js test/health.service.test.js test/ballot.rules.test.js test/fixture.rules.test.js test/standings.rules.test.js test/player.rules.test.js",
+    "test": "npm run build && node --test test/roles.guard.test.js test/health.service.test.js test/ballot.rules.test.js test/fixture.rules.test.js test/standings.rules.test.js test/player.rules.test.js test/match-minutes.rules.test.js",
     "test:watch": "node --test --watch test/roles.guard.test.js test/health.service.test.js test/ballot.rules.test.js",
     "prisma:generate": "prisma generate",
     "prisma:migrate": "prisma migrate dev",

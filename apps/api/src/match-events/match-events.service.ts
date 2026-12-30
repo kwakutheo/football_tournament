@@ -3,12 +3,17 @@ import { MatchEventType, MatchPeriod, MatchPhase, Prisma } from '@prisma/client'
 import { PrismaService } from '../database/prisma.service';
 import { CreateMatchEventDto } from './dto/create-match-event.dto';
 import { UpdateMatchEventDto } from './dto/update-match-event.dto';
+import { PlayerStatisticsService } from '../players/player-statistics.service';
+import { toMatchMinute } from './match-minutes.rules';
 
 const scoringEvents: MatchEventType[] = ['GOAL', 'PENALTY_SCORED'];
 
 @Injectable()
 export class MatchEventsService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly playerStatisticsService: PlayerStatisticsService
+  ) {}
 
   async findByFixture(fixtureId: string) {
     await this.ensureFixture(fixtureId);
@@ -59,6 +64,11 @@ export class MatchEventsService {
         });
         await this.updateScore(transaction, fixtureId, fixture.homeTeamId, fixture.awayTeamId);
         await this.rebuildLiveStats(transaction, fixtureId);
+        await this.playerStatisticsService.rebuildAutomaticMinutes(
+          transaction,
+          fixtureId,
+          toMatchMinute(event.period, event.minute, event.addedTime ?? 0)
+        );
         await transaction.auditLog.create({
           data: {
             userId,
@@ -112,6 +122,11 @@ export class MatchEventsService {
       });
       await this.updateScore(transaction, existing.fixtureId, existing.fixture.homeTeamId, existing.fixture.awayTeamId);
       await this.rebuildLiveStats(transaction, existing.fixtureId);
+      await this.playerStatisticsService.rebuildAutomaticMinutes(
+        transaction,
+        existing.fixtureId,
+        toMatchMinute(updated.period, updated.minute, updated.addedTime ?? 0)
+      );
       await transaction.auditLog.create({
         data: {
           userId,
@@ -136,6 +151,7 @@ export class MatchEventsService {
       await transaction.matchEvent.delete({ where: { id: eventId } });
       await this.updateScore(transaction, event.fixtureId, event.fixture.homeTeamId, event.fixture.awayTeamId);
       await this.rebuildLiveStats(transaction, event.fixtureId);
+      await this.playerStatisticsService.rebuildAutomaticMinutes(transaction, event.fixtureId);
       await transaction.auditLog.create({
         data: {
           userId,
@@ -284,6 +300,9 @@ export class MatchEventsService {
         if (event.type === 'SUBSTITUTION' && event.playerId && event.relatedPlayerId) {
           activePlayers.delete(event.relatedPlayerId);
           activePlayers.add(event.playerId);
+        }
+        if (event.type === 'RED_CARD' && event.playerId) {
+          activePlayers.delete(event.playerId);
         }
       });
     if (dto.type === 'SUBSTITUTION') {
