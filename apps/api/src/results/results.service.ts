@@ -42,6 +42,10 @@ export class ResultsService {
     if (fixture.result) {
       throw new ConflictException('This fixture already has a result record');
     }
+    const referee = dto.referee.trim();
+    if (referee.length < 2) {
+      throw new BadRequestException('The referee name must contain at least 2 characters');
+    }
 
     return this.prisma.$transaction(async (transaction) => {
       const result = await transaction.matchResult.create({
@@ -49,7 +53,7 @@ export class ResultsService {
           fixtureId,
           homeGoals: dto.homeGoals,
           awayGoals: dto.awayGoals,
-          referee: dto.referee.trim(),
+          referee,
           assistantReferees: dto.assistantReferees?.trim() || null,
           remarks: dto.remarks?.trim() || null
         },
@@ -197,6 +201,10 @@ export class ResultsService {
     if (existing.status !== 'SUBMITTED') {
       throw new ConflictException('Only submitted results can be rejected');
     }
+    const reason = dto.reason.trim();
+    if (reason.length < 2) {
+      throw new BadRequestException('A rejection reason must contain at least 2 characters');
+    }
 
     return this.prisma.$transaction(async (transaction) => {
       const rejected = await transaction.matchResult.update({
@@ -206,14 +214,14 @@ export class ResultsService {
       });
       const previousData = this.snapshot(existing);
       const newData = this.snapshot(rejected);
-      await this.recordHistory(transaction, resultId, 'REJECTED', previousData, newData, userId, dto.reason.trim());
+      await this.recordHistory(transaction, resultId, 'REJECTED', previousData, newData, userId, reason);
       await transaction.auditLog.create({
         data: {
           userId,
           action: 'RESULT_REJECTED',
           entityType: 'MATCH_RESULT',
           entityId: resultId,
-          reason: dto.reason.trim(),
+          reason,
           oldValues: previousData,
           newValues: newData
         }
@@ -227,6 +235,11 @@ export class ResultsService {
     if (existing.status !== 'APPROVED') {
       throw new ConflictException('Only approved results can use the correction workflow');
     }
+    const referee = dto.referee.trim();
+    const reason = dto.reason.trim();
+    if (referee.length < 2 || reason.length < 2) {
+      throw new BadRequestException('The referee name and correction reason must each contain at least 2 characters');
+    }
 
     return this.prisma.$transaction(async (transaction) => {
       const corrected = await transaction.matchResult.update({
@@ -234,7 +247,7 @@ export class ResultsService {
         data: {
           homeGoals: dto.homeGoals,
           awayGoals: dto.awayGoals,
-          referee: dto.referee.trim(),
+          referee,
           assistantReferees: dto.assistantReferees.trim() || null,
           remarks: dto.remarks.trim() || null,
           status: 'APPROVED',
@@ -245,14 +258,14 @@ export class ResultsService {
       });
       const previousData = this.snapshot(existing);
       const newData = this.snapshot(corrected);
-      await this.recordHistory(transaction, resultId, 'CORRECTED', previousData, newData, userId, dto.reason.trim());
+      await this.recordHistory(transaction, resultId, 'CORRECTED', previousData, newData, userId, reason);
       await transaction.auditLog.create({
         data: {
           userId,
           action: 'RESULT_CORRECTED',
           entityType: 'MATCH_RESULT',
           entityId: resultId,
-          reason: dto.reason.trim(),
+          reason,
           oldValues: previousData,
           newValues: newData
         }

@@ -50,8 +50,12 @@ export class PlayerStatisticsService {
     if (result.status !== 'APPROVED') {
       throw new ConflictException('Only approved results can use the player-statistics correction workflow');
     }
+    const reason = dto.reason.trim();
+    if (reason.length < 2) {
+      throw new BadRequestException('A statistics correction reason must contain at least 2 characters');
+    }
     const prepared = await this.prepareEntries(result, dto);
-    await this.replaceStats(result, prepared.entries, dto.motmPlayerId, userId, 'CORRECTED', dto.reason.trim());
+    await this.replaceStats(result, prepared.entries, dto.motmPlayerId, userId, 'CORRECTED', reason);
     return this.getForResult(resultId);
   }
 

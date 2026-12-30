@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../database/prisma.service';
 import { CreateTournamentDto } from './dto/create-tournament.dto';
@@ -8,15 +8,26 @@ export class TournamentsService {
   constructor(private readonly prisma: PrismaService) {}
 
   async create(dto: CreateTournamentDto, userId: string) {
+    const name = dto.name.trim();
+    const seasonLabel = dto.seasonLabel?.trim() || undefined;
+    const startDate = dto.startDate ? new Date(dto.startDate) : undefined;
+    const endDate = dto.endDate ? new Date(dto.endDate) : undefined;
+    if (name.length < 2 || (seasonLabel !== undefined && seasonLabel.length < 2)) {
+      throw new BadRequestException('Tournament name and season label must each be at least 2 characters');
+    }
+    if (startDate && endDate && endDate < startDate) {
+      throw new BadRequestException('The tournament end date cannot be before its start date');
+    }
+
     return this.prisma.$transaction(async (transaction) => {
       const tournament = await transaction.tournament.create({
         data: {
-          name: dto.name.trim(),
-          seasonLabel: dto.seasonLabel?.trim(),
+          name,
+          seasonLabel,
           description: dto.description?.trim(),
           location: dto.location?.trim(),
-          startDate: dto.startDate ? new Date(dto.startDate) : undefined,
-          endDate: dto.endDate ? new Date(dto.endDate) : undefined,
+          startDate,
+          endDate,
           competitions: {
             create: [
               { name: 'Junior Competition', code: 'JUNIOR' },

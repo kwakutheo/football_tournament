@@ -22,8 +22,14 @@ export class TeamsService {
       throw new ConflictException('A competition can have only four teams');
     }
 
+    const name = dto.name.trim();
+    const suburbName = dto.suburbName.trim();
+    if (name.length < 2 || suburbName.length < 2) {
+      throw new BadRequestException('Team name and suburb must each be at least 2 characters');
+    }
+
     const duplicate = await this.prisma.team.findFirst({
-      where: { competitionId, name: { equals: dto.name.trim(), mode: 'insensitive' } }
+      where: { competitionId, name: { equals: name, mode: 'insensitive' } }
     });
     if (duplicate) {
       throw new ConflictException('A team with this name already exists in the competition');
@@ -33,8 +39,8 @@ export class TeamsService {
       const team = await transaction.team.create({
         data: {
           competitionId,
-          name: dto.name.trim(),
-          suburbName: dto.suburbName.trim()
+          name,
+          suburbName
         }
       });
       await transaction.auditLog.create({

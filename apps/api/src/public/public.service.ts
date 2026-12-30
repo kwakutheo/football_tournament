@@ -124,6 +124,7 @@ export class PublicService {
     return {
       id: tournament.id,
       name: tournament.name,
+      seasonLabel: tournament.seasonLabel,
       description: tournament.description,
       location: tournament.location,
       startDate: tournament.startDate,

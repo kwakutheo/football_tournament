@@ -1,4 +1,4 @@
-import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../database/prisma.service';
 import { CreatePlayerDto } from './dto/create-player.dto';
@@ -28,11 +28,15 @@ export class PlayersService {
   }
 
   async createAndRegister(teamId: string, dto: CreatePlayerDto, userId: string) {
+    const fullName = dto.fullName.trim();
+    if (fullName.length < 2) {
+      throw new BadRequestException('Player name must contain at least 2 characters');
+    }
     return this.prisma.$transaction(async (transaction) => {
       const team = await this.getTeam(transaction, teamId);
       const player = await transaction.player.create({
         data: {
-          fullName: dto.fullName.trim(),
+          fullName,
           isOutsideOtwetiri: dto.isOutsideOtwetiri
         }
       });
@@ -147,6 +151,10 @@ export class PlayersService {
 
   async decideAward(competitionId: string, dto: DecideAwardDto, userId: string) {
     await this.ensureCompetition(competitionId);
+    const decisionReason = dto.decisionReason.trim();
+    if (decisionReason.length < 2) {
+      throw new BadRequestException('The award decision reason must contain at least 2 characters');
+    }
     const registration = await this.prisma.playerRegistration.findFirst({
       where: { competitionId, playerId: dto.playerId },
       include: { player: true }
@@ -162,12 +170,12 @@ export class PlayersService {
           competitionId,
           playerId: dto.playerId,
           awardType: dto.awardType,
-          decisionReason: dto.decisionReason.trim(),
+          decisionReason,
           decidedById: userId
         },
         update: {
           playerId: dto.playerId,
-          decisionReason: dto.decisionReason.trim(),
+          decisionReason,
           decidedById: userId,
           decidedAt: new Date()
         },
@@ -183,7 +191,7 @@ export class PlayersService {
             competitionId,
             playerId: dto.playerId,
             awardType: dto.awardType,
-            decisionReason: dto.decisionReason.trim()
+            decisionReason
           }
         }
       });

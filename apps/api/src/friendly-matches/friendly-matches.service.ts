@@ -88,6 +88,7 @@ export class FriendlyMatchesService {
     if (dto.venue !== undefined) data.venue = dto.venue?.trim() || null;
     if (dto.status !== undefined) data.status = dto.status;
     if (Object.keys(data).length === 0) throw new BadRequestException('At least one friendly match field must be provided');
+    data.updatedBy = { connect: { id: userId } };
 
     return this.prisma.$transaction(async (transaction) => {
       const updated = await transaction.friendlyMatch.update({ where: { id }, data, include: { result: true } });

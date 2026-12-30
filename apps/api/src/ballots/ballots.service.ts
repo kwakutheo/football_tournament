@@ -135,6 +135,14 @@ export class BallotsService {
     if (ballot.status !== 'CONFIRMED') {
       throw new ConflictException('Only a confirmed ballot can use the correction workflow');
     }
+    const fixtureCount = await this.prisma.fixture.count({ where: { competitionId: ballot.competitionId } });
+    if (fixtureCount > 0) {
+      throw new ConflictException('A ballot cannot be corrected after fixtures have been generated');
+    }
+    const reason = dto.reason.trim();
+    if (reason.length < 2) {
+      throw new BadRequestException('A ballot correction reason must contain at least 2 characters');
+    }
     validateAssignmentValues(dto.assignments, true);
     await this.ensureTeamsBelongToCompetition(ballot.competitionId, dto.assignments.map(({ teamId }) => teamId));
 
@@ -160,7 +168,7 @@ export class BallotsService {
           action: 'BALLOT_CORRECTED',
           entityType: 'BALLOT',
           entityId: ballotId,
-          reason: dto.reason.trim(),
+          reason,
           oldValues: previousData,
           newValues: dto.assignments.map(({ teamId, drawnNumber }) => ({ teamId, drawnNumber })) as Prisma.InputJsonValue
         }

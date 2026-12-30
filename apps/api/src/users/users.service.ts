@@ -1,4 +1,4 @@
-import { ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import * as bcrypt from 'bcryptjs';
 import { PrismaService } from '../database/prisma.service';
@@ -20,6 +20,10 @@ export class UsersService {
   }
 
   async create(dto: CreateUserDto, actor: Actor) {
+    const fullName = dto.fullName.trim();
+    if (fullName.length < 2) {
+      throw new BadRequestException('Full name must contain at least 2 characters');
+    }
     const username = dto.username.trim().toLowerCase();
     const roleNames = [...new Set(dto.roles?.length ? dto.roles : [systemRoles.liveReporter])];
     this.ensureRoleAssignmentAllowed(roleNames, actor);
@@ -30,7 +34,7 @@ export class UsersService {
         const roles = await this.ensureRoles(transaction, roleNames);
         const user = await transaction.user.create({
           data: {
-            fullName: dto.fullName.trim(),
+            fullName,
             username,
             passwordHash,
             userRoles: { create: roles.map((role) => ({ roleId: role.id })) }
@@ -63,6 +67,9 @@ export class UsersService {
     }
     if (userId === actor.sub && dto.isActive === false) {
       throw new ForbiddenException('You cannot deactivate your own account');
+    }
+    if (dto.fullName !== undefined && dto.fullName.trim().length < 2) {
+      throw new BadRequestException('Full name must contain at least 2 characters');
     }
 
     const currentRoles = existing.userRoles.map(({ role }) => role.name);

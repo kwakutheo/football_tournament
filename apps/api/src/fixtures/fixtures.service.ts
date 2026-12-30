@@ -11,6 +11,12 @@ const fixtureInclude = {
   result: true
 } as const;
 
+const scheduleStatuses: FixtureStatus[] = [
+  FixtureStatus.SCHEDULED,
+  FixtureStatus.POSTPONED,
+  FixtureStatus.CANCELLED
+];
+
 @Injectable()
 export class FixturesService {
   constructor(private readonly prisma: PrismaService) {}
@@ -157,9 +163,15 @@ export class FixturesService {
     if (dto.entries.some((entry) => !teamIds.has(entry.teamId))) {
       throw new BadRequestException('Lineup players must belong to one of the participating teams');
     }
-    const shirtNumbers = dto.entries.flatMap((entry) => entry.shirtNumber === undefined ? [] : [entry.shirtNumber]);
-    if (new Set(shirtNumbers).size !== shirtNumbers.length) {
-      throw new BadRequestException('Every shirt number must be unique within the match lineup');
+    const shirtNumbersByTeam = new Map<string, Set<number>>();
+    for (const entry of dto.entries) {
+      if (entry.shirtNumber === undefined) continue;
+      const shirtNumbers = shirtNumbersByTeam.get(entry.teamId) ?? new Set<number>();
+      if (shirtNumbers.has(entry.shirtNumber)) {
+        throw new BadRequestException('Every shirt number must be unique within each team lineup');
+      }
+      shirtNumbers.add(entry.shirtNumber);
+      shirtNumbersByTeam.set(entry.teamId, shirtNumbers);
     }
     const captainCounts = new Map<string, number>();
     const starterCounts = new Map<string, number>();
@@ -244,8 +256,8 @@ export class FixturesService {
       if (teamLineups.filter((lineup) => lineup.role === LineupRole.STARTER).length !== 11) {
         throw new ConflictException('Each team must have exactly eleven starters before the match can start');
       }
-      if (!teamLineups.some((lineup) => lineup.role === LineupRole.STARTER && lineup.isGoalkeeper)) {
-        throw new ConflictException('Each team must have a designated starting goalkeeper before the match can start');
+      if (teamLineups.filter((lineup) => lineup.role === LineupRole.STARTER && lineup.isGoalkeeper).length !== 1) {
+        throw new ConflictException('Each team must have exactly one designated starting goalkeeper before the match can start');
       }
     }
     const startedAt = new Date();
@@ -291,6 +303,12 @@ export class FixturesService {
 
   async update(fixtureId: string, dto: UpdateFixtureDto, userId: string) {
     const existing = await this.getFixture(fixtureId);
+    if (dto.status !== undefined && !scheduleStatuses.includes(dto.status)) {
+      throw new BadRequestException('Use the matchday controls to start or finish a fixture');
+    }
+    if (existing.phase !== MatchPhase.NOT_STARTED) {
+      throw new ConflictException('A fixture cannot be rescheduled after matchday operations begin');
+    }
     const data: Prisma.FixtureUpdateInput = {};
 
     if ('matchDate' in dto) {
@@ -308,6 +326,7 @@ export class FixturesService {
     if (Object.keys(data).length === 0) {
       throw new BadRequestException('At least one fixture field must be provided');
     }
+    data.updatedBy = { connect: { id: userId } };
 
     return this.prisma.$transaction(async (transaction) => {
       const updated = await transaction.fixture.update({

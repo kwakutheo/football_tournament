@@ -31,6 +31,7 @@ interface Fixture {
   kickOffTime: string | null;
   venue: string | null;
   status: FixtureStatus;
+  phase: 'NOT_STARTED' | 'FIRST_HALF' | 'HALF_TIME' | 'SECOND_HALF' | 'FULL_TIME';
   isPublished: boolean;
   homeTeam: Team;
   awayTeam: Team;
@@ -61,12 +62,13 @@ interface FixtureDraft {
 
 const fixtureStatuses: { value: FixtureStatus; label: string }[] = [
   { value: 'SCHEDULED', label: 'Scheduled' },
-  { value: 'IN_PROGRESS', label: 'In progress' },
-  { value: 'AWAITING_RESULT', label: 'Awaiting result' },
-  { value: 'COMPLETED', label: 'Completed' },
   { value: 'POSTPONED', label: 'Postponed' },
   { value: 'CANCELLED', label: 'Cancelled' }
 ];
+
+function fixtureStatusLabel(status: FixtureStatus): string {
+  return status.replaceAll('_', ' ').toLowerCase().replace(/\b\w/g, (character) => character.toUpperCase());
+}
 
 function matchLabel(matchNumber: number): string {
   const suffix = matchNumber === 1 ? 'st' : matchNumber === 2 ? 'nd' : matchNumber === 3 ? 'rd' : 'th';
@@ -245,6 +247,7 @@ export default function FixturesPage() {
                   <div className="mt-5 space-y-4">
                     {competition.fixtures.map((fixture) => {
                       const draft = drafts[fixture.id] ?? initialDraft(fixture);
+                      const scheduleLocked = fixture.phase !== 'NOT_STARTED';
                       return (
                         <div className="rounded-2xl border border-slate-200 p-5" key={fixture.id}>
                           <div className="flex flex-col justify-between gap-4 lg:flex-row lg:items-start">
@@ -261,15 +264,15 @@ export default function FixturesPage() {
                             {fixture.isPublished && <LockKeyhole className="shrink-0 text-emerald-600" size={19} />}
                           </div>
                           <div className="mt-5 grid gap-3 border-t border-slate-100 pt-5 sm:grid-cols-2 xl:grid-cols-4">
-                            <label className="text-xs font-bold uppercase tracking-[0.12em] text-slate-400"><span className="inline-flex items-center gap-1"><CalendarDays size={13} />Date</span><input className="mt-2 min-h-[44px] w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm font-medium normal-case tracking-normal text-slate-700 outline-none focus:border-pitch-500" type="date" value={draft.matchDate} onChange={(event) => updateDraft(fixture.id, 'matchDate', event.target.value)} /></label>
-                            <label className="text-xs font-bold uppercase tracking-[0.12em] text-slate-400"><span className="inline-flex items-center gap-1"><Clock3 size={13} />Kick-off</span><input className="mt-2 min-h-[44px] w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm font-medium normal-case tracking-normal text-slate-700 outline-none focus:border-pitch-500" type="time" value={draft.kickOffTime} onChange={(event) => updateDraft(fixture.id, 'kickOffTime', event.target.value)} /></label>
-                            <label className="text-xs font-bold uppercase tracking-[0.12em] text-slate-400"><span className="inline-flex items-center gap-1"><MapPin size={13} />Venue</span><input className="mt-2 min-h-[44px] w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm font-medium normal-case tracking-normal text-slate-700 outline-none focus:border-pitch-500" placeholder="Match venue" value={draft.venue} onChange={(event) => updateDraft(fixture.id, 'venue', event.target.value)} /></label>
-                            <label className="text-xs font-bold uppercase tracking-[0.12em] text-slate-400"><span>Status</span><select className="mt-2 min-h-[44px] w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-medium normal-case tracking-normal text-slate-700 outline-none focus:border-pitch-500" value={draft.status} onChange={(event) => updateDraft(fixture.id, 'status', event.target.value)}>{fixtureStatuses.map((status) => <option key={status.value} value={status.value}>{status.label}</option>)}</select></label>
+                            <label className="text-xs font-bold uppercase tracking-[0.12em] text-slate-400"><span className="inline-flex items-center gap-1"><CalendarDays size={13} />Date</span><input className="mt-2 min-h-[44px] w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm font-medium normal-case tracking-normal text-slate-700 outline-none focus:border-pitch-500 disabled:cursor-not-allowed disabled:bg-slate-50" disabled={scheduleLocked} type="date" value={draft.matchDate} onChange={(event) => updateDraft(fixture.id, 'matchDate', event.target.value)} /></label>
+                            <label className="text-xs font-bold uppercase tracking-[0.12em] text-slate-400"><span className="inline-flex items-center gap-1"><Clock3 size={13} />Kick-off</span><input className="mt-2 min-h-[44px] w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm font-medium normal-case tracking-normal text-slate-700 outline-none focus:border-pitch-500 disabled:cursor-not-allowed disabled:bg-slate-50" disabled={scheduleLocked} type="time" value={draft.kickOffTime} onChange={(event) => updateDraft(fixture.id, 'kickOffTime', event.target.value)} /></label>
+                            <label className="text-xs font-bold uppercase tracking-[0.12em] text-slate-400"><span className="inline-flex items-center gap-1"><MapPin size={13} />Venue</span><input className="mt-2 min-h-[44px] w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm font-medium normal-case tracking-normal text-slate-700 outline-none focus:border-pitch-500 disabled:cursor-not-allowed disabled:bg-slate-50" disabled={scheduleLocked} placeholder="Match venue" value={draft.venue} onChange={(event) => updateDraft(fixture.id, 'venue', event.target.value)} /></label>
+                            <label className="text-xs font-bold uppercase tracking-[0.12em] text-slate-400"><span>Status</span>{scheduleLocked ? <span className="mt-2 flex min-h-[44px] items-center rounded-xl border border-slate-200 bg-slate-50 px-3 text-sm font-medium normal-case tracking-normal text-slate-500">{fixtureStatusLabel(fixture.status)} · managed by matchday</span> : <select className="mt-2 min-h-[44px] w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-medium normal-case tracking-normal text-slate-700 outline-none focus:border-pitch-500" value={draft.status} onChange={(event) => updateDraft(fixture.id, 'status', event.target.value)}>{fixtureStatuses.map((status) => <option key={status.value} value={status.value}>{status.label}</option>)}</select>}</label>
                           </div>
                           <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-4">
-                            <p className="text-xs text-slate-400">{fixture.isPublished ? 'Changes to published fixtures are recorded in the audit log.' : 'Save the schedule before publishing this fixture.'}</p>
+                            <p className="text-xs text-slate-400">{scheduleLocked ? 'Schedule changes are locked after matchday operations begin.' : fixture.isPublished ? 'Changes to published fixtures are recorded in the audit log.' : 'Save the schedule before publishing this fixture.'}</p>
                             <div className="flex w-full flex-wrap gap-2 sm:w-auto">
-                              <button className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-2 rounded-xl border border-slate-200 px-3 py-2.5 text-sm font-semibold text-pitch-900 disabled:opacity-50 sm:flex-none" disabled={busyId === fixture.id} onClick={() => void saveFixture(fixture)} type="button"><Save size={15} />Save</button>
+                              {!scheduleLocked && <button className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-2 rounded-xl border border-slate-200 px-3 py-2.5 text-sm font-semibold text-pitch-900 disabled:opacity-50 sm:flex-none" disabled={busyId === fixture.id} onClick={() => void saveFixture(fixture)} type="button"><Save size={15} />Save</button>}
                               {!fixture.isPublished && <button className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-2 rounded-xl bg-pitch-900 px-3 py-2.5 text-sm font-semibold text-white disabled:opacity-50 sm:flex-none" disabled={busyId === fixture.id || !draft.matchDate || !draft.kickOffTime || !draft.venue.trim()} onClick={() => void publishFixture(fixture)} type="button"><Globe2 size={15} />Publish</button>}
                             </div>
                           </div>
