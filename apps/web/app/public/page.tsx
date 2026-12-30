@@ -127,9 +127,11 @@ export default function PublicCompetitionPage() {
               <h1 className="mt-4 max-w-3xl text-xl font-extrabold leading-tight tracking-tight sm:mt-5 sm:text-3xl lg:text-4xl">{tournament.name}</h1>
               <div className="mt-5 flex flex-wrap gap-2 text-xs font-semibold text-white/75 sm:mt-6 sm:text-sm">
               </div>
-              <div className="mt-6 flex flex-col gap-3 sm:flex-row sm:flex-wrap">
-                <a className="inline-flex min-h-[48px] items-center justify-center gap-2 rounded-xl bg-coral px-5 py-3 text-sm font-bold text-pitch-950 transition hover:bg-orange-300" href="#matches">See the matches <ArrowRight size={16} /></a>
-                <Link className="inline-flex min-h-[48px] items-center justify-center gap-2 rounded-xl border border-white/20 px-5 py-3 text-sm font-bold text-white transition hover:bg-white/10" href="/public/live"><Radio size={16} /> {liveMatches.length > 0 ? 'Watch live scores' : 'Live match centre'}</Link>
+              <div className="hidden">
+                <div className="mt-6 flex flex-col gap-3 sm:flex-row sm:flex-wrap">
+                  <a className="inline-flex min-h-[48px] items-center justify-center gap-2 rounded-xl bg-coral px-5 py-3 text-sm font-bold text-pitch-950 transition hover:bg-orange-300" href="#matches">See the matches <ArrowRight size={16} /></a>
+                  <Link className="inline-flex min-h-[48px] items-center justify-center gap-2 rounded-xl border border-white/20 px-5 py-3 text-sm font-bold text-white transition hover:bg-white/10" href="/public/live"><Radio size={16} /> {liveMatches.length > 0 ? 'Watch live scores' : 'Live match centre'}</Link>
+                </div>
               </div>
             </div>
 
