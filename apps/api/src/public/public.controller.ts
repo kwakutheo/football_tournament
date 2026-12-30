@@ -28,6 +28,11 @@ export class PublicController {
     return this.publicService.liveMatches();
   }
 
+  @Get('friendly-matches')
+  friendlyMatches() {
+    return this.publicService.friendlyMatches();
+  }
+
   @Get('tournaments/:id/live')
   liveTournament(@Param('id') id: string) {
     return this.publicService.liveMatches(id);

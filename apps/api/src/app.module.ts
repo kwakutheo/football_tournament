@@ -15,6 +15,7 @@ import { ReportsModule } from './reports/reports.module';
 import { MatchEventsModule } from './match-events/match-events.module';
 import { AuditModule } from './audit/audit.module';
 import { UsersModule } from './users/users.module';
+import { FriendlyMatchesModule } from './friendly-matches/friendly-matches.module';
 
 @Module({
   imports: [
@@ -33,7 +34,8 @@ import { UsersModule } from './users/users.module';
     ReportsModule,
     MatchEventsModule,
     AuditModule,
-    UsersModule
+    UsersModule,
+    FriendlyMatchesModule
   ]
 })
 export class AppModule {}

@@ -4,6 +4,7 @@ import {
   CalendarDays,
   ClipboardCheck,
   FileBarChart,
+  Handshake,
   History,
   LayoutDashboard,
   Radio,
@@ -31,6 +32,7 @@ export const workspaceNavigation: AdminNavItem[] = [
   { label: 'League tables', icon: BarChart3, href: '/admin/standings' },
   { label: 'Reports', icon: FileBarChart, href: '/admin/reports' },
   { label: 'Live matchday', icon: Radio, href: '/admin/live' },
+  { label: 'Friendly matches', icon: Handshake, href: '/admin/friendly-matches' },
   { label: 'Audit trail', icon: History, href: '/admin/audit' }
 ];
 
@@ -54,6 +56,6 @@ export function isNavItemActive(pathname: string, href: string): boolean {
 
 export function getVisibleWorkspaceNavigation(user: StoredAuthUser | null): AdminNavItem[] {
   return isReporterOnly(user)
-    ? workspaceNavigation.filter((item) => item.href === '/admin/live')
+    ? workspaceNavigation.filter((item) => item.href === '/admin/live' || item.href === '/admin/friendly-matches')
     : workspaceNavigation;
 }

@@ -2,12 +2,14 @@ import { Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../database/prisma.service';
 import { ApprovedMatchInput, calculateStandings } from '../standings/standings.rules';
 import { PlayerStatisticsService } from '../players/player-statistics.service';
+import { FriendlyMatchesService } from '../friendly-matches/friendly-matches.service';
 
 @Injectable()
 export class PublicService {
   constructor(
     private readonly prisma: PrismaService,
-    private readonly playerStatisticsService: PlayerStatisticsService
+    private readonly playerStatisticsService: PlayerStatisticsService,
+    private readonly friendlyMatchesService: FriendlyMatchesService
   ) {}
 
   findTournaments() {
@@ -216,7 +218,8 @@ export class PublicService {
       },
       orderBy: [{ matchDate: 'asc' }, { matchNumber: 'asc' }]
     });
-    return fixtures.map((fixture) => ({
+    const officialMatches = fixtures.map((fixture) => ({
+      matchType: 'OFFICIAL' as const,
       id: fixture.id,
       matchNumber: fixture.matchNumber,
       matchDate: fixture.matchDate,
@@ -237,6 +240,63 @@ export class PublicService {
         team: event.team,
         player: event.player,
         relatedPlayer: event.relatedPlayer
+      }))
+    }));
+    const friendlyMatches = tournamentId ? [] : await this.friendlyMatchesService.publicLiveMatches();
+    return [
+      ...officialMatches,
+      ...friendlyMatches.map((match) => ({
+        matchType: 'FRIENDLY' as const,
+        id: match.id,
+        matchNumber: null,
+        matchDate: match.matchDate,
+        kickOffTime: match.kickOffTime,
+        venue: match.venue,
+        phase: match.phase,
+        competition: { code: 'FRIENDLY', name: 'Friendly Match' },
+        homeTeam: { id: `${match.id}-home`, name: match.homeTeamName, suburbName: '' },
+        awayTeam: { id: `${match.id}-away`, name: match.awayTeamName, suburbName: '' },
+        score: { homeGoals: match.result?.homeGoals ?? 0, awayGoals: match.result?.awayGoals ?? 0 },
+        events: match.events.map((event) => ({
+          id: event.id,
+          type: event.type,
+          period: event.period,
+          minute: event.minute,
+          addedTime: event.addedTime,
+          notes: event.notes,
+          team: { id: `${match.id}-${event.side.toLowerCase()}`, name: event.side === 'HOME' ? match.homeTeamName : match.awayTeamName },
+          player: event.scorerName ? { id: event.id, fullName: event.scorerName } : null,
+          relatedPlayer: null
+        }))
+      }))
+    ].sort((left, right) => {
+      const leftTime = left.matchDate ? new Date(left.matchDate).getTime() : Number.MAX_SAFE_INTEGER;
+      const rightTime = right.matchDate ? new Date(right.matchDate).getTime() : Number.MAX_SAFE_INTEGER;
+      return leftTime - rightTime;
+    });
+  }
+
+  async friendlyMatches() {
+    const matches = await this.friendlyMatchesService.publicMatches();
+    return matches.map((match) => ({
+      id: match.id,
+      matchDate: match.matchDate,
+      kickOffTime: match.kickOffTime,
+      venue: match.venue,
+      status: match.status,
+      phase: match.phase,
+      homeTeam: { id: `${match.id}-home`, name: match.homeTeamName },
+      awayTeam: { id: `${match.id}-away`, name: match.awayTeamName },
+      result: match.result ? { homeGoals: match.result.homeGoals, awayGoals: match.result.awayGoals } : null,
+      events: match.events.map((event) => ({
+        id: event.id,
+        type: event.type,
+        period: event.period,
+        minute: event.minute,
+        addedTime: event.addedTime,
+        side: event.side,
+        scorerName: event.scorerName,
+        notes: event.notes
       }))
     }));
   }

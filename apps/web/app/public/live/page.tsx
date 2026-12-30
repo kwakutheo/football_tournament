@@ -7,7 +7,7 @@ import { apiRequest } from '../../../lib/api-client';
 import { PublicHeader } from '../../../components/public-header';
 
 interface LiveEvent { id: string; type: string; period: 'FIRST_HALF' | 'SECOND_HALF'; minute: number; addedTime: number | null; notes: string | null; team: { id: string; name: string }; player: { id: string; fullName: string } | null; relatedPlayer: { id: string; fullName: string } | null; }
-interface LiveMatch { id: string; matchNumber: number; matchDate: string | null; kickOffTime: string | null; venue: string | null; phase: 'FIRST_HALF' | 'HALF_TIME' | 'SECOND_HALF' | 'FULL_TIME'; competition: { code: string; name: string }; homeTeam: { id: string; name: string; suburbName: string }; awayTeam: { id: string; name: string; suburbName: string }; score: { homeGoals: number; awayGoals: number }; events: LiveEvent[]; }
+interface LiveMatch { matchType: 'OFFICIAL' | 'FRIENDLY'; id: string; matchNumber: number | null; matchDate: string | null; kickOffTime: string | null; venue: string | null; phase: 'FIRST_HALF' | 'HALF_TIME' | 'SECOND_HALF' | 'FULL_TIME'; competition: { code: string; name: string }; homeTeam: { id: string; name: string; suburbName: string }; awayTeam: { id: string; name: string; suburbName: string }; score: { homeGoals: number; awayGoals: number }; events: LiveEvent[]; }
 
 const eventLabels: Record<string, string> = { GOAL: 'Goal', PENALTY_SCORED: 'Penalty scored', PENALTY_MISSED: 'Penalty missed', GOALKEEPER_SAVE: 'Goalkeeper save', SUBSTITUTION: 'Substitution', YELLOW_CARD: 'Yellow card', RED_CARD: 'Red card', INJURY: 'Injury' };
 
@@ -54,7 +54,7 @@ export default function PublicLivePage() {
             {matches.map((match) => (
               <article className="rounded-2xl border border-slate-200 bg-white p-4 shadow-soft sm:p-6" key={match.id}>
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="rounded-full bg-coral/20 px-3 py-1 text-[11px] font-bold uppercase tracking-[0.12em] text-pitch-700 sm:text-xs">{match.competition.code} · Match {match.matchNumber}</span>
+                  <span className="rounded-full bg-coral/20 px-3 py-1 text-[11px] font-bold uppercase tracking-[0.12em] text-pitch-700 sm:text-xs">{match.matchType === 'FRIENDLY' ? 'Friendly match' : `${match.competition.code} · Match ${match.matchNumber}`}</span>
                   <span className={`inline-flex shrink-0 items-center gap-1.5 text-xs font-bold ${match.phase === 'HALF_TIME' ? 'text-amber-600' : 'text-red-600'}`}><span className={`h-2 w-2 rounded-full ${match.phase === 'HALF_TIME' ? 'bg-amber-500' : 'animate-pulse bg-red-600'}`} />{match.phase === 'HALF_TIME' ? 'HALF-TIME' : 'LIVE'}</span>
                 </div>
                 <div className="mt-5 grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 text-center sm:mt-6 sm:gap-4">
