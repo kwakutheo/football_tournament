@@ -1,6 +1,6 @@
 'use client';
 
-import { Bell, ChevronDown, LogOut, Menu, X } from 'lucide-react';
+import { ChevronDown, LogOut, Menu, X } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
@@ -143,14 +143,13 @@ export function AdminTopbar() {
                 ))}
               </select>
             )}
-            <button
-              aria-label="Notifications"
-              className="relative inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-slate-500 transition hover:bg-slate-100"
-              type="button"
+            <Link
+              aria-label="Home"
+              className="inline-flex h-10 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-white px-3 text-sm font-semibold text-pitch-950 shadow-sm transition hover:bg-slate-50 sm:px-4"
+              href="/"
             >
-              <Bell size={19} />
-              <span className="absolute right-2.5 top-2.5 h-2 w-2 rounded-full bg-coral" />
-            </button>
+              Home
+            </Link>
             <button
               aria-label="Log out"
               className="inline-flex h-10 shrink-0 items-center gap-2 rounded-xl border border-slate-200 px-2.5 text-sm font-semibold text-slate-600 transition hover:bg-slate-50 sm:px-3"
