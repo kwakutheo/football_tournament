@@ -9,6 +9,23 @@ const teams = [
   { id: 'team-d', name: 'Team D', suburbName: 'Suburb D', teamNumber: 4 }
 ];
 
+test('teams without played matches are alphabetized with sequential positions', () => {
+  const rows = calculateStandings([
+    { id: 'team-c', name: 'Center Team', suburbName: 'Center', teamNumber: 1 },
+    { id: 'team-a', name: 'Abrenpong Team', suburbName: 'Abrenpong', teamNumber: 3 },
+    { id: 'team-d', name: 'New Town Team', suburbName: 'New Town', teamNumber: 4 },
+    { id: 'team-b', name: 'Ayigbe Town Team', suburbName: 'Ayigbe Town', teamNumber: 2 }
+  ], []);
+
+  assert.deepEqual(rows.map(({ teamName, rank }) => [teamName, rank]), [
+    ['Abrenpong Team', 1],
+    ['Ayigbe Town Team', 2],
+    ['Center Team', 3],
+    ['New Town Team', 4]
+  ]);
+  assert.ok(rows.every(({ requiresCommitteeDecision, tiedTeamIds }) => !requiresCommitteeDecision && tiedTeamIds.length === 0));
+});
+
 test('two tied teams are separated by their direct match winner', () => {
   const rows = calculateStandings(teams, [
     { homeTeamId: 'team-a', awayTeamId: 'team-b', homeGoals: 1, awayGoals: 0 },

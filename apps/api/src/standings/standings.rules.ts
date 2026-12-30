@@ -188,6 +188,16 @@ export function calculateStandings(teams: StandingsTeamInput[], matches: Approve
     };
   });
 
+  if (rows.every((row) => row.played === 0)) {
+    return [...rows]
+      .sort((left, right) => left.teamName.localeCompare(right.teamName, undefined, { sensitivity: 'base' }) || left.teamId.localeCompare(right.teamId))
+      .map((row, index) => ({
+        ...row,
+        rank: index + 1
+      }))
+      .map(({ stats, ...row }) => row);
+  }
+
   const resolvedGroups = primaryGroups(rows).flatMap((teamGroup) => {
     if (teamGroup.length === 1) return [{ teamIds: teamGroup, unresolved: false }];
     return resolveTieGroup(teamGroup, matches, overallStats);

@@ -232,12 +232,70 @@ export default function PublicCompetitionPage() {
         <section className="mt-5 grid gap-5" id="tables">
           <div className="min-w-0 rounded-2xl border border-pitch-900/10 bg-white p-4 shadow-soft sm:p-6">
             <div className="flex flex-wrap items-end justify-between gap-3 border-b border-slate-100 pb-4"><div><p className="text-xs font-bold uppercase tracking-[0.16em] text-coral">{competition.code === 'JUNIOR' ? 'Junior' : 'Senior'} competition</p><h2 className="mt-1.5 text-xl font-extrabold sm:text-2xl">League table</h2></div><div className="flex flex-wrap items-center justify-end gap-2">{liveStandingsAvailable && <div className="flex rounded-lg border border-pitch-900/10 p-0.5" role="tablist" aria-label="League table view"><button aria-selected={showingLiveStandings} className={`rounded-md px-2 py-1 text-[10px] font-bold ${showingLiveStandings ? 'bg-coral text-pitch-950' : 'text-slate-400'}`} onClick={() => setStandingsView('LIVE')} role="tab" type="button">Live</button><button aria-selected={!showingLiveStandings} className={`rounded-md px-2 py-1 text-[10px] font-bold ${!showingLiveStandings ? 'bg-pitch-900 text-white' : 'text-slate-400'}`} onClick={() => setStandingsView('OFFICIAL')} role="tab" type="button">Official</button></div>}<span className={`text-xs font-semibold ${showingLiveStandings ? 'text-coral' : 'text-slate-400'}`}>{showingLiveStandings ? 'Live provisional' : 'Updated from results'}</span></div></div>
-            {tableStandings.length === 0 ? <p className="mt-5 rounded-xl bg-slate-50 p-5 text-sm text-slate-500">The league table will appear after approved results are published.</p> : <div className="mt-4 overflow-x-auto pb-1">
-              <table className="min-w-[500px] w-full border-separate border-spacing-y-1 text-[11px] sm:min-w-[760px] sm:border-spacing-y-1.5 sm:text-sm">
-                <thead><tr className="text-left text-[8px] font-bold uppercase tracking-[0.1em] text-slate-400 sm:text-[10px] sm:tracking-[0.12em]"><th className="px-0.5 py-1.5 sm:px-3 sm:py-2" scope="col">Pos</th><th className="min-w-[120px] px-0.5 py-1.5 sm:min-w-[220px] sm:px-3 sm:py-2" scope="col">Team</th><th className="px-0.5 py-1.5 text-center sm:px-3 sm:py-2" scope="col" title="Matches played">P</th><th className="px-0.5 py-1.5 text-center sm:px-3 sm:py-2" scope="col" title="Matches won">W</th><th className="px-0.5 py-1.5 text-center sm:px-3 sm:py-2" scope="col" title="Matches drawn">D</th><th className="px-0.5 py-1.5 text-center sm:px-3 sm:py-2" scope="col" title="Matches lost">L</th><th className="px-0.5 py-1.5 text-center sm:px-3 sm:py-2" scope="col" title="Goals for">GF</th><th className="px-0.5 py-1.5 text-center sm:px-3 sm:py-2" scope="col" title="Goals against">GA</th><th className="px-0.5 py-1.5 text-center sm:px-3 sm:py-2" scope="col" title="Goal difference">GD</th><th className="px-0.5 py-1.5 text-right sm:px-3 sm:py-2" scope="col" title="Points">Pts</th></tr></thead>
-                <tbody>{tableStandings.map((row) => <tr className="odd:bg-slate-50" key={row.teamId}><td className="rounded-l-xl px-0.5 py-2 sm:px-3 sm:py-3"><span className="flex h-6 w-6 items-center justify-center rounded-md bg-pitch-50 text-[10px] font-extrabold text-pitch-950 sm:h-7 sm:w-7 sm:rounded-lg sm:text-xs">{row.rank}</span></td><td className="px-0.5 py-2 sm:px-3 sm:py-3"><p className="text-xs font-bold text-pitch-950 sm:text-sm">{row.teamName}</p><p className="text-[10px] text-slate-400 sm:text-xs">{row.suburbName}</p></td><td className="px-0.5 py-2 text-center text-xs text-slate-500 sm:px-3 sm:py-3 sm:text-sm">{row.played}</td><td className="px-0.5 py-2 text-center text-xs text-slate-500 sm:px-3 sm:py-3 sm:text-sm">{row.wins}</td><td className="px-0.5 py-2 text-center text-xs text-slate-500 sm:px-3 sm:py-3 sm:text-sm">{row.draws}</td><td className="px-0.5 py-2 text-center text-xs text-slate-500 sm:px-3 sm:py-3 sm:text-sm">{row.losses}</td><td className="px-0.5 py-2 text-center text-xs text-slate-500 sm:px-3 sm:py-3 sm:text-sm">{row.goalsFor}</td><td className="px-0.5 py-2 text-center text-xs text-slate-500 sm:px-3 sm:py-3 sm:text-sm">{row.goalsAgainst}</td><td className="px-0.5 py-2 text-center text-xs text-slate-500 sm:px-3 sm:py-3 sm:text-sm">{row.goalDifference > 0 ? '+' : ''}{row.goalDifference}</td><td className="rounded-r-xl px-0.5 py-2 text-right text-sm font-extrabold text-pitch-950 sm:px-3 sm:py-3 sm:text-base">{row.points}</td></tr>)}</tbody>
-              </table>
-            </div>}
+            {tableStandings.length === 0 ? <p className="mt-5 rounded-xl bg-slate-50 p-5 text-sm text-slate-500">The league table will appear after approved results are published.</p> : (
+              <>
+                {/* Mobile full 10-column table (no horizontal scroll) */}
+                <div className="-mx-4 mt-4 sm:hidden">
+                  <table className="w-full table-fixed border-collapse text-[11px] tabular-nums">
+                    <colgroup>
+                      <col className="w-[22px]" />
+                      <col />
+                      <col className="w-[26px]" />
+                      <col className="w-[19px]" />
+                      <col className="w-[17px]" />
+                      <col className="w-[17px]" />
+                      <col className="w-[17px]" />
+                      <col className="w-[20px]" />
+                      <col className="w-[20px]" />
+                      <col className="w-[26px]" />
+                    </colgroup>
+                    <thead>
+                      <tr className="border-b border-slate-100 text-[9px] font-bold uppercase tracking-[0.04em] text-slate-400">
+                        <th className="py-2 text-center" scope="col">#</th>
+                        <th className="truncate py-2 pl-2 pr-1 text-left" scope="col">Team</th>
+                        <th className="bg-pitch-50/70 py-2 text-center text-pitch-900" scope="col" title="Points">Pts</th>
+                        <th className="py-2 text-center" scope="col" title="Matches played">P</th>
+                        <th className="py-2 text-center" scope="col" title="Matches won">W</th>
+                        <th className="py-2 text-center" scope="col" title="Matches drawn">D</th>
+                        <th className="py-2 text-center" scope="col" title="Matches lost">L</th>
+                        <th className="py-2 text-center" scope="col" title="Goals for">GF</th>
+                        <th className="py-2 text-center" scope="col" title="Goals against">GA</th>
+                        <th className="py-2 pr-1 text-center" scope="col" title="Goal difference">GD</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {tableStandings.map((row) => (
+                        <tr className="even:bg-slate-50/60" key={row.teamId}>
+                          <td className={`py-2.5 text-center text-[11px] font-extrabold ${row.rank === 1 ? 'bg-pitch-700 text-white' : 'bg-pitch-50 text-pitch-900'}`}>
+                            {row.rank}
+                          </td>
+                          <td className="min-w-0 py-2 pl-2 pr-1">
+                            <p className="truncate text-xs font-bold leading-tight text-pitch-950">{row.teamName}</p>
+                            <p className="truncate text-[10px] leading-tight text-slate-400">{row.suburbName}</p>
+                          </td>
+                          <td className="bg-pitch-50/70 py-2.5 text-center text-xs font-extrabold text-pitch-950">{row.points}</td>
+                          <td className="py-2.5 text-center text-slate-600">{row.played}</td>
+                          <td className="py-2.5 text-center text-slate-600">{row.wins}</td>
+                          <td className="py-2.5 text-center text-slate-600">{row.draws}</td>
+                          <td className="py-2.5 text-center text-slate-600">{row.losses}</td>
+                          <td className="py-2.5 text-center text-slate-600">{row.goalsFor}</td>
+                          <td className="py-2.5 text-center text-slate-600">{row.goalsAgainst}</td>
+                          <td className="py-2.5 pr-1 text-center font-medium text-slate-700">{row.goalDifference > 0 ? '+' : ''}{row.goalDifference}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+
+                {/* Tablet & desktop table (unchanged) */}
+                <div className="mt-4 hidden overflow-x-auto pb-1 sm:block">
+                  <table className="min-w-[500px] w-full border-separate border-spacing-y-1 text-[11px] sm:min-w-[760px] sm:border-spacing-y-1.5 sm:text-sm">
+                    <thead><tr className="text-left text-[8px] font-bold uppercase tracking-[0.1em] text-slate-400 sm:text-[10px] sm:tracking-[0.12em]"><th className="px-0.5 py-1.5 sm:px-3 sm:py-2" scope="col">Pos</th><th className="min-w-[120px] px-0.5 py-1.5 sm:min-w-[220px] sm:px-3 sm:py-2" scope="col">Team</th><th className="px-0.5 py-1.5 text-center sm:px-3 sm:py-2" scope="col" title="Matches played">P</th><th className="px-0.5 py-1.5 text-center sm:px-3 sm:py-2" scope="col" title="Matches won">W</th><th className="px-0.5 py-1.5 text-center sm:px-3 sm:py-2" scope="col" title="Matches drawn">D</th><th className="px-0.5 py-1.5 text-center sm:px-3 sm:py-2" scope="col" title="Matches lost">L</th><th className="px-0.5 py-1.5 text-center sm:px-3 sm:py-2" scope="col" title="Goals for">GF</th><th className="px-0.5 py-1.5 text-center sm:px-3 sm:py-2" scope="col" title="Goals against">GA</th><th className="px-0.5 py-1.5 text-center sm:px-3 sm:py-2" scope="col" title="Goal difference">GD</th><th className="px-0.5 py-1.5 text-right sm:px-3 sm:py-2" scope="col" title="Points">Pts</th></tr></thead>
+                    <tbody>{tableStandings.map((row) => <tr className="odd:bg-slate-50" key={row.teamId}><td className="rounded-l-xl px-0.5 py-2 sm:px-3 sm:py-3"><span className="flex h-6 w-6 items-center justify-center rounded-md bg-pitch-50 text-[10px] font-extrabold text-pitch-950 sm:h-7 sm:w-7 sm:rounded-lg sm:text-xs">{row.rank}</span></td><td className="px-0.5 py-2 sm:px-3 sm:py-3"><p className="text-xs font-bold text-pitch-950 sm:text-sm">{row.teamName}</p><p className="text-[10px] text-slate-400 sm:text-xs">{row.suburbName}</p></td><td className="px-0.5 py-2 text-center text-xs text-slate-500 sm:px-3 sm:py-3 sm:text-sm">{row.played}</td><td className="px-0.5 py-2 text-center text-xs text-slate-500 sm:px-3 sm:py-3 sm:text-sm">{row.wins}</td><td className="px-0.5 py-2 text-center text-xs text-slate-500 sm:px-3 sm:py-3 sm:text-sm">{row.draws}</td><td className="px-0.5 py-2 text-center text-xs text-slate-500 sm:px-3 sm:py-3 sm:text-sm">{row.losses}</td><td className="px-0.5 py-2 text-center text-xs text-slate-500 sm:px-3 sm:py-3 sm:text-sm">{row.goalsFor}</td><td className="px-0.5 py-2 text-center text-xs text-slate-500 sm:px-3 sm:py-3 sm:text-sm">{row.goalsAgainst}</td><td className="px-0.5 py-2 text-center text-xs text-slate-500 sm:px-3 sm:py-3 sm:text-sm">{row.goalDifference > 0 ? '+' : ''}{row.goalDifference}</td><td className="rounded-r-xl px-0.5 py-2 text-right text-sm font-extrabold text-pitch-950 sm:px-3 sm:py-3 sm:text-base">{row.points}</td></tr>)}</tbody>
+                  </table>
+                </div>
+              </>
+            )}
             <p className="mt-4 text-xs leading-5 text-slate-400">{showingLiveStandings ? 'Includes the current live score. Official standings update after result approval.' : 'Points are calculated from approved match results.'}</p>
           </div>
 
