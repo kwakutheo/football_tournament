@@ -120,12 +120,12 @@ export default function PublicCompetitionPage() {
     <main className="min-h-screen bg-sand pb-12 text-pitch-950 sm:pb-16">
       <PublicHeader />
       <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-        <section className="mt-5 overflow-hidden rounded-[1.75rem] bg-pitch-900 text-white shadow-xl shadow-pitch-900/15 sm:mt-8 sm:rounded-[2rem]">
-          <div className="grid gap-8 p-5 sm:p-8 lg:grid-cols-[1.15fr_.85fr] lg:items-center lg:p-10">
+        <section className="mt-3 overflow-hidden rounded-[1.75rem] bg-pitch-900 text-white shadow-xl shadow-pitch-900/15 sm:mt-8 sm:rounded-[2rem]">
+          <div className="grid gap-4 p-4 sm:gap-8 sm:p-8 lg:grid-cols-[1.15fr_.85fr] lg:items-center lg:p-10">
             <div className="min-w-0">
               <p className="inline-flex items-center gap-2 rounded-full bg-coral/15 px-3 py-1.5 text-[11px] font-bold uppercase tracking-[0.14em] text-coral sm:text-xs"><span className="h-1.5 w-1.5 rounded-full bg-coral" /> Welcome to Otwetiri football</p>
-              <h1 className="mt-4 max-w-3xl text-xl font-extrabold leading-tight tracking-tight sm:mt-5 sm:text-3xl lg:text-4xl">{tournament.name}</h1>
-              <div className="mt-5 flex flex-wrap gap-2 text-xs font-semibold text-white/75 sm:mt-6 sm:text-sm">
+              <h1 className="mt-3 max-w-3xl text-xl font-extrabold leading-tight tracking-tight sm:mt-5 sm:text-3xl lg:text-4xl">{tournament.name}</h1>
+              <div className="hidden">
               </div>
               <div className="hidden">
                 <div className="mt-6 flex flex-col gap-3 sm:flex-row sm:flex-wrap">
@@ -135,7 +135,7 @@ export default function PublicCompetitionPage() {
               </div>
             </div>
 
-            <aside className="rounded-2xl border border-white/10 bg-white/8 p-4 sm:p-5" aria-label="Matchday summary">
+            <aside className="rounded-2xl border border-white/10 bg-white/8 p-3 sm:p-5" aria-label="Matchday summary">
               {liveMatches[0] ? (
                 <>
                   <div className="flex items-center justify-between gap-3"><p className="text-xs font-bold uppercase tracking-[0.16em] text-coral">Live now</p><span className="inline-flex items-center gap-1.5 text-xs font-bold text-white"><span className="h-2 w-2 animate-pulse rounded-full bg-coral" /> Updating live</span></div>
@@ -150,7 +150,7 @@ export default function PublicCompetitionPage() {
                   <p className="mt-4 flex items-center justify-center gap-1.5 text-xs text-white/55"><Clock3 size={14} /> {nextMatch.kickOffTime || 'Kick-off time to be announced'}{nextMatch.venue ? ` · ${nextMatch.venue}` : ''}</p>
                 </>
               ) : (
-                <><p className="text-xs font-bold uppercase tracking-[0.16em] text-coral">Tournament update</p><p className="mt-3 text-lg font-bold">Match information will be published here.</p><p className="mt-2 text-sm leading-6 text-white/60">Please check back for the next official fixture.</p></>
+                <><p className="text-xs font-bold uppercase tracking-[0.16em] text-coral">Tournament update</p><p className="mt-2 text-base font-bold sm:mt-3 sm:text-lg">Match information will be published here.</p><p className="mt-1.5 text-xs leading-5 text-white/60 sm:mt-2 sm:text-sm sm:leading-6">Please check back for the next official fixture.</p></>
               )}
             </aside>
           </div>
