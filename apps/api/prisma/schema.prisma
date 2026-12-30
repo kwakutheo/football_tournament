@@ -423,6 +423,7 @@ model MatchLineup {
 model MatchEvent {
   id             String         @id @default(cuid())
   fixtureId      String
+  idempotencyKey String?        @unique
   teamId         String
   playerId       String?
   relatedPlayerId String?

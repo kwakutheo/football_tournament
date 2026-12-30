@@ -1,0 +1,175 @@
+export type OfflineEventStatus = 'PENDING' | 'FAILED';
+
+export interface QueuedLiveEvent {
+  id: string;
+  url: string;
+  method: 'POST';
+  headers: Record<string, string>;
+  authUserId?: string;
+  body: string;
+  createdAt: string;
+  attempts: number;
+  status: OfflineEventStatus;
+  lastError?: string;
+}
+
+export interface OfflineQueueSummary {
+  pending: number;
+  failed: number;
+  total: number;
+}
+
+export interface OfflineFlushResult extends OfflineQueueSummary {
+  synced: number;
+}
+
+const databaseName = 'otwetiri-offline-events';
+const databaseVersion = 1;
+const storeName = 'live-events';
+const queueUpdatedEvent = 'otwetiri-offline-queue-updated';
+const eventsSyncedEvent = 'otwetiri-offline-events-synced';
+
+function isBrowser(): boolean {
+  return typeof window !== 'undefined' && typeof indexedDB !== 'undefined';
+}
+
+function openDatabase(): Promise<IDBDatabase> {
+  return new Promise((resolve, reject) => {
+    const request = indexedDB.open(databaseName, databaseVersion);
+    request.onupgradeneeded = () => {
+      if (!request.result.objectStoreNames.contains(storeName)) {
+        request.result.createObjectStore(storeName, { keyPath: 'id' });
+      }
+    };
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error ?? new Error('Offline queue database could not be opened'));
+  });
+}
+
+async function getAllRecords(): Promise<QueuedLiveEvent[]> {
+  if (!isBrowser()) return [];
+  const database = await openDatabase();
+  return new Promise((resolve, reject) => {
+    const transaction = database.transaction(storeName, 'readonly');
+    const request = transaction.objectStore(storeName).getAll();
+    request.onsuccess = () => resolve(request.result as QueuedLiveEvent[]);
+    request.onerror = () => reject(request.error ?? new Error('Offline queue could not be read'));
+    transaction.oncomplete = () => database.close();
+    transaction.onerror = () => database.close();
+  });
+}
+
+async function putRecord(record: QueuedLiveEvent): Promise<void> {
+  const database = await openDatabase();
+  return new Promise((resolve, reject) => {
+    const transaction = database.transaction(storeName, 'readwrite');
+    transaction.objectStore(storeName).put(record);
+    transaction.oncomplete = () => { database.close(); resolve(); };
+    transaction.onerror = () => { database.close(); reject(transaction.error ?? new Error('Offline queue could not be updated')); };
+  });
+}
+
+async function deleteRecord(id: string): Promise<void> {
+  const database = await openDatabase();
+  return new Promise((resolve, reject) => {
+    const transaction = database.transaction(storeName, 'readwrite');
+    transaction.objectStore(storeName).delete(id);
+    transaction.oncomplete = () => { database.close(); resolve(); };
+    transaction.onerror = () => { database.close(); reject(transaction.error ?? new Error('Offline queue item could not be removed')); };
+  });
+}
+
+function notifyQueueUpdated(): void {
+  if (isBrowser()) window.dispatchEvent(new Event(queueUpdatedEvent));
+}
+
+async function registerBackgroundSync(): Promise<void> {
+  if (!isBrowser() || !('serviceWorker' in navigator)) return;
+  try {
+    const registration = await navigator.serviceWorker.ready;
+    const syncRegistration = registration as ServiceWorkerRegistration & { sync?: { register: (tag: string) => Promise<void> } };
+    await syncRegistration.sync?.register('otwetiri-live-event-sync');
+  } catch {
+    // The page-level online retry remains available when Background Sync is unsupported.
+  }
+}
+
+export function createIdempotencyKey(): string {
+  if (typeof crypto !== 'undefined' && 'randomUUID' in crypto) return crypto.randomUUID();
+  return `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+}
+
+export async function enqueueLiveEvent(record: Omit<QueuedLiveEvent, 'createdAt' | 'attempts' | 'status'>): Promise<void> {
+  if (!isBrowser()) throw new Error('Offline event queue is only available in a browser');
+  await putRecord({ ...record, createdAt: new Date().toISOString(), attempts: 0, status: 'PENDING' });
+  notifyQueueUpdated();
+  void registerBackgroundSync();
+}
+
+export async function getOfflineQueueSummary(): Promise<OfflineQueueSummary> {
+  const records = await getAllRecords();
+  const pending = records.filter((record) => record.status === 'PENDING').length;
+  const failed = records.filter((record) => record.status === 'FAILED').length;
+  return { pending, failed, total: records.length };
+}
+
+export async function flushOfflineEventQueue(authToken?: string | null, authUserId?: string | null): Promise<OfflineFlushResult> {
+  if (!isBrowser() || !navigator.onLine) return { ...(await getOfflineQueueSummary()), synced: 0 };
+  const records = (await getAllRecords()).filter((record) => record.status === 'PENDING');
+  let synced = 0;
+
+  for (const record of records) {
+    if (record.authUserId && record.authUserId !== authUserId) {
+      await putRecord({ ...record, attempts: record.attempts + 1, status: 'FAILED', lastError: 'Sign in as the original reporter to sync this event' });
+      continue;
+    }
+    const requestHeaders = { ...record.headers };
+    if (authToken && (!record.authUserId || record.authUserId === authUserId)) requestHeaders.Authorization = `Bearer ${authToken}`;
+    try {
+      const response = await fetch(record.url, { method: record.method, headers: requestHeaders, body: record.body });
+      if (response.ok) {
+        await deleteRecord(record.id);
+        synced += 1;
+        continue;
+      }
+
+      const responseText = await response.text().catch(() => '');
+      const serverMessage = responseText.slice(0, 240) || `Server returned ${response.status}`;
+      const retryable = response.status === 408 || response.status === 429 || response.status >= 500;
+      await putRecord({
+        ...record,
+        attempts: record.attempts + 1,
+        status: retryable ? 'PENDING' : 'FAILED',
+        lastError: serverMessage
+      });
+    } catch (error) {
+      await putRecord({
+        ...record,
+        attempts: record.attempts + 1,
+        status: 'PENDING',
+        lastError: error instanceof Error ? error.message : 'Network unavailable'
+      });
+      break;
+    }
+  }
+
+  const summary = await getOfflineQueueSummary();
+  notifyQueueUpdated();
+  if (synced > 0 && isBrowser()) window.dispatchEvent(new Event(eventsSyncedEvent));
+  return { ...summary, synced };
+}
+
+export async function retryFailedOfflineEvents(authToken?: string | null, authUserId?: string | null): Promise<OfflineFlushResult> {
+  const records = await getAllRecords();
+  await Promise.all(records.filter((record) => record.status === 'FAILED').map((record) => putRecord({ ...record, status: 'PENDING', lastError: undefined })));
+  notifyQueueUpdated();
+  return flushOfflineEventQueue(authToken, authUserId);
+}
+
+export function offlineQueueUpdatedEventName(): string {
+  return queueUpdatedEvent;
+}
+
+export function offlineEventsSyncedEventName(): string {
+  return eventsSyncedEvent;
+}

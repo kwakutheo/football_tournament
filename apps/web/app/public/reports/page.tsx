@@ -15,6 +15,7 @@ interface TournamentSummary {
 export default function PublicReportsPage() {
   const [tournament, setTournament] = useState<TournamentSummary | null>(null);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
 
   useEffect(() => {
     async function load(): Promise<void> {
@@ -22,6 +23,8 @@ export default function PublicReportsPage() {
         const tournaments = await apiRequest<TournamentSummary[]>('/public/tournaments');
         const publicTournamentId = getPublicTournamentId(tournaments);
         setTournament(tournaments.find((item) => item.id === publicTournamentId) ?? null);
+      } catch {
+        setError('Public reports are temporarily unavailable. Please try again shortly.');
       } finally {
         setLoading(false);
       }
@@ -30,6 +33,7 @@ export default function PublicReportsPage() {
   }, []);
 
   if (loading) return <main className="min-h-screen bg-sand p-8 text-center text-sm text-slate-500">Loading public reports…</main>;
+  if (error) return <main className="min-h-screen bg-sand p-8 text-center text-sm text-red-700">{error}</main>;
 
   const reportUrl = (name: string): string => `${getApiBaseUrl()}/public/tournaments/${tournament?.id}/${name}.csv`;
 

@@ -1,3 +1,5 @@
+import { createIdempotencyKey, enqueueLiveEvent } from './offline-event-queue';
+
 const configuredApiBaseUrl = process.env.NEXT_PUBLIC_API_URL;
 
 export interface StoredAuthUser {
@@ -62,16 +64,68 @@ export function getPublicTournamentId(tournaments: Array<{ id: string; status?: 
   return tournaments.find((tournament) => tournament.status === 'ACTIVE')?.id ?? tournaments[0]?.id ?? null;
 }
 
+export class OfflineQueuedError extends Error {
+  readonly queued = true;
+
+  constructor() {
+    super('Event saved on this device. It will sync automatically when the connection returns.');
+    this.name = 'OfflineQueuedError';
+  }
+}
+
+export class OfflineQueueUnavailableError extends Error {
+  constructor() {
+    super('The event could not be sent and could not be saved for offline sync. Please try again.');
+    this.name = 'OfflineQueueUnavailableError';
+  }
+}
+
+function isQueueableLiveEvent(path: string, init?: RequestInit): boolean {
+  return (init?.method ?? 'GET').toUpperCase() === 'POST' && /\/fixtures\/[^/]+\/events$/.test(path);
+}
+
+function isBrowserNetworkFailure(error: unknown): boolean {
+  return error instanceof TypeError || (error instanceof Error && error.name === 'NetworkError');
+}
+
+async function queueLiveEventOrThrow(headers: Headers, path: string, init?: RequestInit): Promise<never> {
+  try {
+    await enqueueLiveEvent({
+      id: headers.get('Idempotency-Key')!,
+      url: `${getApiBaseUrl()}${path}`,
+      method: 'POST',
+      headers: Object.fromEntries(headers.entries()),
+      authUserId: getStoredAuthUser()?.sub,
+      body: typeof init?.body === 'string' ? init.body : ''
+    });
+  } catch {
+    throw new OfflineQueueUnavailableError();
+  }
+  throw new OfflineQueuedError();
+}
+
 export async function apiRequest<T>(path: string, init?: RequestInit, token?: string | null): Promise<T> {
   const authToken = token ?? getStoredAuthToken();
-  const response = await fetch(`${getApiBaseUrl()}${path}`, {
-    ...init,
-    headers: {
-      'Content-Type': 'application/json',
-      ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}),
-      ...init?.headers
+  const queueable = typeof window !== 'undefined' && isQueueableLiveEvent(path, init);
+  const headers = new Headers(init?.headers);
+  headers.set('Content-Type', 'application/json');
+  if (authToken) headers.set('Authorization', `Bearer ${authToken}`);
+  if (queueable && !headers.has('Idempotency-Key')) headers.set('Idempotency-Key', createIdempotencyKey());
+  const request = { ...init, headers };
+
+  let response: Response;
+  try {
+    response = await fetch(`${getApiBaseUrl()}${path}`, request);
+  } catch (error) {
+    if (queueable && isBrowserNetworkFailure(error)) {
+      return queueLiveEventOrThrow(headers, path, init);
     }
-  });
+    throw error;
+  }
+
+  if (queueable && response.status >= 500) {
+    return queueLiveEventOrThrow(headers, path, init);
+  }
 
   if (!response.ok) {
     const payload = await response.json().catch(() => null) as { message?: string | string[] } | null;

@@ -19,41 +19,70 @@ export class MatchEventsService {
     });
   }
 
-  async create(fixtureId: string, dto: CreateMatchEventDto, userId: string) {
+  async create(fixtureId: string, dto: CreateMatchEventDto, userId: string, idempotencyKey?: string) {
+    const normalizedIdempotencyKey = idempotencyKey?.trim() || undefined;
+    if (normalizedIdempotencyKey && normalizedIdempotencyKey.length > 120) {
+      throw new BadRequestException('The idempotency key is too long');
+    }
+    if (normalizedIdempotencyKey) {
+      const existing = await this.prisma.matchEvent.findUnique({
+        where: { idempotencyKey: normalizedIdempotencyKey },
+        include: { team: true, player: true, relatedPlayer: true }
+      });
+      if (existing) {
+        if (existing.fixtureId !== fixtureId) throw new ConflictException('This idempotency key was already used for another match event');
+        return existing;
+      }
+    }
     const fixture = await this.loadFixture(fixtureId);
     this.ensureEditable(fixture);
     const period = this.periodForPhase(fixture.phase);
     this.validateEvent(fixture, dto, undefined, period);
 
-    return this.prisma.$transaction(async (transaction) => {
-      const event = await transaction.matchEvent.create({
-        data: {
-          fixtureId,
-          teamId: dto.teamId,
-          playerId: dto.playerId,
-          relatedPlayerId: dto.relatedPlayerId,
-          period,
-          type: dto.type,
-          minute: dto.minute,
-          addedTime: dto.addedTime,
-          notes: dto.notes?.trim() || null,
-          createdById: userId
-        },
-        include: { team: true, player: true, relatedPlayer: true }
+    try {
+      return await this.prisma.$transaction(async (transaction) => {
+        const event = await transaction.matchEvent.create({
+          data: {
+            fixtureId,
+            idempotencyKey: normalizedIdempotencyKey,
+            teamId: dto.teamId,
+            playerId: dto.playerId,
+            relatedPlayerId: dto.relatedPlayerId,
+            period,
+            type: dto.type,
+            minute: dto.minute,
+            addedTime: dto.addedTime,
+            notes: dto.notes?.trim() || null,
+            createdById: userId
+          },
+          include: { team: true, player: true, relatedPlayer: true }
+        });
+        await this.updateScore(transaction, fixtureId, fixture.homeTeamId, fixture.awayTeamId);
+        await this.rebuildLiveStats(transaction, fixtureId);
+        await transaction.auditLog.create({
+          data: {
+            userId,
+            action: 'MATCH_EVENT_CREATED',
+            entityType: 'MATCH_EVENT',
+            entityId: event.id,
+            newValues: event as unknown as Prisma.InputJsonValue
+          }
+        });
+        return event;
       });
-      await this.updateScore(transaction, fixtureId, fixture.homeTeamId, fixture.awayTeamId);
-      await this.rebuildLiveStats(transaction, fixtureId);
-      await transaction.auditLog.create({
-        data: {
-          userId,
-          action: 'MATCH_EVENT_CREATED',
-          entityType: 'MATCH_EVENT',
-          entityId: event.id,
-          newValues: event as unknown as Prisma.InputJsonValue
+    } catch (error) {
+      if (normalizedIdempotencyKey && error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+        const existing = await this.prisma.matchEvent.findUnique({
+          where: { idempotencyKey: normalizedIdempotencyKey },
+          include: { team: true, player: true, relatedPlayer: true }
+        });
+        if (existing) {
+          if (existing.fixtureId !== fixtureId) throw new ConflictException('This idempotency key was already used for another match event');
+          return existing;
         }
-      });
-      return event;
-    });
+      }
+      throw error;
+    }
   }
 
   async update(eventId: string, dto: UpdateMatchEventDto, userId: string) {

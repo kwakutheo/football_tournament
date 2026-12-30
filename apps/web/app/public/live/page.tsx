@@ -31,6 +31,7 @@ export default function PublicLivePage() {
   const [matches, setMatches] = useState<LiveMatch[]>([]);
   const [clockNow, setClockNow] = useState(0);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
 
   useEffect(() => {
     setClockNow(Date.now());
@@ -41,7 +42,14 @@ export default function PublicLivePage() {
   useEffect(() => {
     let active = true;
     async function load(): Promise<void> {
-      try { const next = await apiRequest<LiveMatch[]>('/public/live'); if (active) setMatches(next); } finally { if (active) setLoading(false); }
+      try {
+        const next = await apiRequest<LiveMatch[]>('/public/live');
+        if (active) { setMatches(next); setError(''); }
+      } catch {
+        if (active) setError('Live scores are temporarily unavailable. Please try again shortly.');
+      } finally {
+        if (active) setLoading(false);
+      }
     }
     void load();
     const timer = window.setInterval(() => { void load(); }, 10000);
@@ -62,6 +70,8 @@ export default function PublicLivePage() {
         </section>
         {loading ? (
           <p className="mt-6 rounded-2xl border border-slate-200 bg-white p-6 text-sm text-slate-500">Loading live matches…</p>
+        ) : error && matches.length === 0 ? (
+          <section className="mt-6 rounded-2xl border border-red-100 bg-red-50 p-6 text-center text-sm text-red-700 sm:p-8">{error}</section>
         ) : matches.length === 0 ? (
           <section className="mt-6 rounded-2xl border border-slate-200 bg-white p-6 text-center sm:p-8">
             <Activity className="mx-auto text-coral" size={24} />

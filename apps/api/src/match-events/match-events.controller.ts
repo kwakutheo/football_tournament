@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, Param, Patch, Post, Req, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Headers, Param, Patch, Post, Req, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { AuthenticatedRequest } from '../auth/auth.types';
 import { liveEventRoles, resultEntryRoles } from '../auth/roles.constants';
@@ -23,8 +23,8 @@ export class MatchEventsController {
   }
 
   @Post('fixtures/:fixtureId/events')
-  create(@Param('fixtureId') fixtureId: string, @Body() dto: CreateMatchEventDto, @Req() request: AuthenticatedRequest) {
-    return this.matchEventsService.create(fixtureId, dto, request.user.sub);
+  create(@Param('fixtureId') fixtureId: string, @Body() dto: CreateMatchEventDto, @Headers('idempotency-key') idempotencyKey: string | undefined, @Req() request: AuthenticatedRequest) {
+    return this.matchEventsService.create(fixtureId, dto, request.user.sub, idempotencyKey);
   }
 
   @Patch('match-events/:id')

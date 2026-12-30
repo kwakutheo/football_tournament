@@ -1,9 +1,10 @@
 'use client';
 
 import Link from 'next/link';
-import { Activity, ArrowLeft, Pause, Play, Save, Square, Trash2 } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
-import { apiRequest, getPreferredTournamentId, getStoredAuthToken, getStoredAuthUser, StoredAuthUser } from '../../../lib/api-client';
+import { Activity, ArrowLeft, CloudUpload, Pause, Play, RefreshCw, Save, Square, Trash2, WifiOff } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { apiRequest, getPreferredTournamentId, getStoredAuthToken, getStoredAuthUser, OfflineQueueUnavailableError, OfflineQueuedError, StoredAuthUser } from '../../../lib/api-client';
+import { flushOfflineEventQueue, getOfflineQueueSummary, offlineEventsSyncedEventName, offlineQueueUpdatedEventName, retryFailedOfflineEvents, OfflineQueueSummary } from '../../../lib/offline-event-queue';
 
 type LineupRole = 'STARTER' | 'SUBSTITUTE';
 type EventType = 'GOAL' | 'PENALTY_SCORED' | 'PENALTY_MISSED' | 'GOALKEEPER_SAVE' | 'SUBSTITUTION' | 'YELLOW_CARD' | 'RED_CARD' | 'INJURY';
@@ -60,6 +61,10 @@ export default function LiveMatchdayPage() {
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
   const [currentUser, setCurrentUser] = useState<StoredAuthUser | null>(null);
+  const [offlineQueue, setOfflineQueue] = useState<OfflineQueueSummary>({ pending: 0, failed: 0, total: 0 });
+  const [isOnline, setIsOnline] = useState(true);
+  const [syncingOfflineEvents, setSyncingOfflineEvents] = useState(false);
+  const syncingOfflineEventsRef = useRef(false);
 
   const canManageMatch = canManageMatchday(currentUser?.roles ?? []);
   const lineupLocked = Boolean(matchday && matchday.status !== 'SCHEDULED' && matchday.status !== 'POSTPONED');
@@ -133,6 +138,53 @@ export default function LiveMatchdayPage() {
   }
 
   useEffect(() => { void refresh(); }, []);
+
+  async function syncOfflineEvents(retryFailed = false): Promise<void> {
+    if (typeof navigator !== 'undefined' && !navigator.onLine) return;
+    if (syncingOfflineEventsRef.current) return;
+    syncingOfflineEventsRef.current = true;
+    setSyncingOfflineEvents(true);
+    const token = getStoredAuthToken();
+    const authUserId = getStoredAuthUser()?.sub;
+    try {
+      const result = retryFailed ? await retryFailedOfflineEvents(token, authUserId) : await flushOfflineEventQueue(token, authUserId);
+      setOfflineQueue(result);
+      if (result.synced > 0) setMessage(`${result.synced} offline event${result.synced === 1 ? '' : 's'} synced successfully.`);
+    } catch {
+      setError('Offline events could not be synchronized. Keep this page open and try again.');
+    } finally {
+      syncingOfflineEventsRef.current = false;
+      setSyncingOfflineEvents(false);
+    }
+  }
+
+  useEffect(() => {
+    const updateQueueStatus = () => { void getOfflineQueueSummary().then(setOfflineQueue).catch(() => undefined); };
+    const handleOnline = () => { setIsOnline(true); void syncOfflineEvents(); };
+    const handleOffline = () => setIsOnline(false);
+    setIsOnline(navigator.onLine);
+    updateQueueStatus();
+    if (navigator.onLine) void syncOfflineEvents();
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
+    window.addEventListener(offlineQueueUpdatedEventName(), updateQueueStatus);
+    const retryTimer = window.setInterval(() => { if (navigator.onLine) void syncOfflineEvents(); }, 15000);
+    return () => {
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('offline', handleOffline);
+      window.removeEventListener(offlineQueueUpdatedEventName(), updateQueueStatus);
+      window.clearInterval(retryTimer);
+    };
+  }, []);
+
+  useEffect(() => {
+    const handleSyncedEvents = () => {
+      const token = getStoredAuthToken();
+      if (token && selectedFixtureId) void loadFixture(selectedFixtureId, token).catch(() => setError('The matchday console could not refresh after offline sync.'));
+    };
+    window.addEventListener(offlineEventsSyncedEventName(), handleSyncedEvents);
+    return () => window.removeEventListener(offlineEventsSyncedEventName(), handleSyncedEvents);
+  }, [selectedFixtureId]);
 
   function togglePlayer(registration: Registration): void {
     setLineupDraft((current) => {
@@ -220,8 +272,19 @@ export default function LiveMatchdayPage() {
       await apiRequest(`/fixtures/${selectedFixtureId}/events`, { method: 'POST', body: JSON.stringify({ ...eventDraft, minute: Number(eventDraft.minute), addedTime: eventDraft.addedTime ? Number(eventDraft.addedTime) : undefined, relatedPlayerId: eventDraft.relatedPlayerId || undefined, notes: eventDraft.notes || undefined }) }, token);
       setMessage('Live event recorded with the match time and player statistics updated.');
       await loadFixture(selectedFixtureId, token);
-      setEventDraft((current) => ({ ...current, playerId: '', relatedPlayerId: '', minute: '', addedTime: '', notes: '' }));
-    } catch (error) { setError(error instanceof Error ? error.message : 'Event could not be recorded. Check the selected player and event details.'); } finally { setBusy(false); }
+      clearEventDraft();
+    } catch (error) {
+      if (error instanceof OfflineQueuedError) {
+        setError('');
+        setMessage(error.message);
+        clearEventDraft();
+        setOfflineQueue(await getOfflineQueueSummary().catch(() => offlineQueue));
+      } else if (error instanceof OfflineQueueUnavailableError) {
+        setError(error.message);
+      } else {
+        setError(error instanceof Error ? error.message : 'Event could not be recorded. Check the selected player and event details.');
+      }
+    } finally { setBusy(false); }
   }
 
   async function removeEvent(eventId: string): Promise<void> {
@@ -235,6 +298,10 @@ export default function LiveMatchdayPage() {
     return matchday?.events.filter((event) => event.type === 'SUBSTITUTION' && event.team.id === teamId).length ?? 0;
   }
 
+  function clearEventDraft(): void {
+    setEventDraft((current) => ({ ...current, playerId: '', relatedPlayerId: '', minute: '', addedTime: '', notes: '' }));
+  }
+
   if (loading) return <div className="rounded-2xl border border-slate-200 bg-white p-8 text-sm text-slate-500">Loading matchday console…</div>;
   if (!tournament || fixtures.length === 0) return <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-8 text-center text-sm text-slate-500">Generate fixtures before opening the matchday console.</div>;
 
@@ -246,6 +313,11 @@ export default function LiveMatchdayPage() {
         <h2 className="mt-2 text-2xl font-bold tracking-tight text-pitch-950 sm:text-3xl">Lineups and live events.</h2>
         <p className="mt-2.5 max-w-3xl text-sm leading-6 text-slate-500 sm:mt-3">Use this field-friendly console to save the match-day squad, start the match, and record goals, assists, cards, substitutions, goalkeeper saves, penalties, and injuries.</p>
       </section>
+      <div className="flex flex-wrap items-center gap-2 text-xs font-bold">
+        {!isOnline && <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-100 px-3 py-2 text-amber-800"><WifiOff size={14} />Offline mode</span>}
+        {offlineQueue.pending > 0 && <span className="inline-flex items-center gap-1.5 rounded-full bg-blue-100 px-3 py-2 text-blue-800"><CloudUpload size={14} />Pending sync: {offlineQueue.pending}</span>}
+        {offlineQueue.failed > 0 && <button className="inline-flex items-center gap-1.5 rounded-full bg-red-100 px-3 py-2 text-red-800 disabled:opacity-50" disabled={syncingOfflineEvents || !isOnline} onClick={() => void syncOfflineEvents(true)} type="button"><RefreshCw size={14} />Retry failed: {offlineQueue.failed}</button>}
+      </div>
       {message && <p className="rounded-xl bg-emerald-50 px-4 py-3 text-sm font-medium text-emerald-700">{message}</p>}
       {error && <p className="rounded-xl bg-red-50 px-4 py-3 text-sm font-medium text-red-700">{error}</p>}
       {!canManageMatch && <p className="rounded-xl bg-blue-50 px-4 py-3 text-sm font-medium text-blue-700">Live reporter mode: you can submit field events, but lineups, match start, and corrections are controlled by match officials.</p>}
