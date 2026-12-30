@@ -83,7 +83,7 @@ export class PublicService {
         status: fixture.status,
         homeTeam: { id: fixture.homeTeam.id, name: fixture.homeTeam.name, suburbName: fixture.homeTeam.suburbName },
         awayTeam: { id: fixture.awayTeam.id, name: fixture.awayTeam.name, suburbName: fixture.awayTeam.suburbName },
-        result: fixture.result?.status === 'APPROVED' ? {
+        result: fixture.result && (fixture.result.status === 'APPROVED' || fixture.status === 'IN_PROGRESS') ? {
           homeGoals: fixture.result.homeGoals,
           awayGoals: fixture.result.awayGoals,
           referee: fixture.result.referee,

@@ -63,7 +63,7 @@ function shortDateLabel(value: string | null): string {
 }
 
 function isLive(fixture: Fixture): boolean {
-  return !fixture.result && ['LIVE', 'IN_PROGRESS'].includes(fixture.status);
+  return ['LIVE', 'IN_PROGRESS'].includes(fixture.status);
 }
 
 function fixtureTimeLabel(fixture: Fixture): string {
@@ -100,6 +100,21 @@ export default function PublicCompetitionPage() {
     void load();
   }, []);
 
+  useEffect(() => {
+    const tournamentId = tournament?.id;
+    if (!tournamentId) return;
+    let active = true;
+    async function refreshLiveData(): Promise<void> {
+      try {
+        const detail = await apiRequest<Tournament>(`/public/tournaments/${tournamentId}`);
+        if (active) setTournament(detail);
+      } catch {}
+    }
+    void refreshLiveData();
+    const timer = window.setInterval(() => { void refreshLiveData(); }, 10000);
+    return () => { active = false; window.clearInterval(timer); };
+  }, [tournament?.id]);
+
   if (loading) return <main className="min-h-screen bg-sand p-8 text-center text-sm text-slate-500">Loading tournament information…</main>;
   if (error) return <main className="min-h-screen bg-sand p-8 text-center text-sm text-red-700">{error}</main>;
   if (!tournament) return <main className="min-h-screen bg-sand p-8 text-center text-sm text-slate-500">Tournament information will appear here once it is published.</main>;
@@ -110,7 +125,7 @@ export default function PublicCompetitionPage() {
   const sortedFixtures = [...competition.fixtures].sort((left, right) => fixtureSortValue(left) - fixtureSortValue(right));
   const upcoming = sortedFixtures.filter((fixture) => !fixture.result && !isLive(fixture));
   const liveMatches = sortedFixtures.filter(isLive);
-  const completedMatches = sortedFixtures.filter((fixture) => fixture.result);
+  const completedMatches = sortedFixtures.filter((fixture) => fixture.result && !isLive(fixture));
   const nextMatch = upcoming[0] ?? null;
   const recentResults = [...completedMatches].reverse().slice(0, 3);
   const leaders = [...competition.playerStatistics].sort((left, right) => right.goals - left.goals || right.assists - left.assists).slice(0, 5);
