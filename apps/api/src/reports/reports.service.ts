@@ -56,7 +56,14 @@ export class ReportsService {
         competition: competition.code,
         competitionName: competition.name,
         approvedResultCount: approvedMatches.length,
-        standings: calculateStandings(competition.teams, approvedMatches).map(({ teamNumber, ...row }) => row)
+        standings: calculateStandings(
+          competition.teams,
+          approvedMatches,
+          competition.tieBreakerRulings.map((ruling) => ({
+            position: ruling.position,
+            teamIds: ruling.entries.map(({ teamId }) => teamId)
+          }))
+        ).map(({ teamNumber, ...row }) => row)
       };
     });
   }
@@ -234,7 +241,8 @@ export class ReportsService {
         competitions: {
           include: {
             teams: true,
-            fixtures: { include: { homeTeam: true, awayTeam: true, result: true }, orderBy: { matchNumber: 'asc' } }
+            fixtures: { include: { homeTeam: true, awayTeam: true, result: true }, orderBy: { matchNumber: 'asc' } },
+            tieBreakerRulings: { include: { entries: { orderBy: { rank: 'asc' } } } }
           },
           orderBy: { code: 'asc' }
         }

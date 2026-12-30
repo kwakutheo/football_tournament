@@ -124,6 +124,7 @@ model Competition {
   fixtures            Fixture[]
   playerRegistrations PlayerRegistration[]
   awards              TournamentAward[]
+  tieBreakerRulings   TieBreakerRuling[]
   createdAt           DateTime             @default(now())
   updatedAt           DateTime             @updatedAt
 
@@ -145,6 +146,7 @@ model Team {
   playerStats         PlayerMatchStat[]
   lineups             MatchLineup[]
   matchEvents         MatchEvent[]
+  tieBreakerEntries   TieBreakerRulingEntry[]
   createdAt           DateTime             @default(now())
   updatedAt           DateTime             @updatedAt
 
@@ -327,6 +329,7 @@ model User {
   confirmedMotm       MotmAward[]          @relation("MotmConfirmedBy")
   motmHistory         MotmHistory[]        @relation("MotmHistoryPerformedBy")
   decidedAwards       TournamentAward[]    @relation("AwardDecidedBy")
+  decidedTieBreakers  TieBreakerRuling[]   @relation("TieBreakerRulingDecidedBy")
   createdAt           DateTime             @default(now())
   updatedAt           DateTime             @updatedAt
 }
@@ -510,4 +513,32 @@ model TournamentAward {
   updatedAt      DateTime    @updatedAt
 
   @@unique([competitionId, awardType])
+}
+
+model TieBreakerRuling {
+  id            String                    @id @default(cuid())
+  competitionId String
+  position      Int
+  reason        String
+  decidedById   String
+  decidedAt     DateTime                  @default(now())
+  updatedAt     DateTime                  @updatedAt
+  competition   Competition               @relation(fields: [competitionId], references: [id], onDelete: Cascade)
+  decidedBy     User                      @relation("TieBreakerRulingDecidedBy", fields: [decidedById], references: [id])
+  entries       TieBreakerRulingEntry[]
+
+  @@unique([competitionId, position])
+  @@index([competitionId])
+}
+
+model TieBreakerRulingEntry {
+  id       String           @id @default(cuid())
+  rulingId String
+  teamId   String
+  rank     Int
+  ruling   TieBreakerRuling @relation(fields: [rulingId], references: [id], onDelete: Cascade)
+  team     Team             @relation(fields: [teamId], references: [id])
+
+  @@unique([rulingId, rank])
+  @@unique([rulingId, teamId])
 }

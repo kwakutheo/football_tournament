@@ -98,3 +98,18 @@ test('an unresolved tie shares a position and requires committee decision', () =
   assert.ok(tiedRows.every(({ requiresCommitteeDecision }) => requiresCommitteeDecision));
   assert.deepEqual(tiedRows[0].tiedTeamIds.sort(), ['team-a', 'team-b']);
 });
+
+test('a committee ruling applies an official order to an unresolved tie', () => {
+  const matches = [
+    { homeTeamId: 'team-a', awayTeamId: 'team-b', homeGoals: 0, awayGoals: 0 },
+    { homeTeamId: 'team-a', awayTeamId: 'team-c', homeGoals: 1, awayGoals: 0 },
+    { homeTeamId: 'team-b', awayTeamId: 'team-d', homeGoals: 1, awayGoals: 0 }
+  ];
+
+  const rows = calculateStandings(teams, matches, [{ position: 1, teamIds: ['team-b', 'team-a'] }]);
+
+  assert.deepEqual(rows.slice(0, 2).map(({ teamId, rank, requiresCommitteeDecision, tiedTeamIds }) => ({ teamId, rank, requiresCommitteeDecision, tiedTeamIds })), [
+    { teamId: 'team-b', rank: 1, requiresCommitteeDecision: false, tiedTeamIds: [] },
+    { teamId: 'team-a', rank: 2, requiresCommitteeDecision: false, tiedTeamIds: [] }
+  ]);
+});

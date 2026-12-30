@@ -48,7 +48,8 @@ export class PublicService {
               where: { isPublished: true },
               include: { homeTeam: true, awayTeam: true, result: true },
               orderBy: { matchNumber: 'asc' }
-            }
+            },
+            tieBreakerRulings: { include: { entries: { orderBy: { rank: 'asc' } } } }
           },
           orderBy: { code: 'asc' }
         }
@@ -69,7 +70,11 @@ export class PublicService {
           awayGoals: result.awayGoals
         };
       });
-      const standings = calculateStandings(competition.teams, approvedMatches).map(({ teamNumber, ...row }) => row);
+      const rulings = competition.tieBreakerRulings.map((ruling) => ({
+        position: ruling.position,
+        teamIds: ruling.entries.map(({ teamId }) => teamId)
+      }));
+      const standings = calculateStandings(competition.teams, approvedMatches, rulings).map(({ teamNumber, ...row }) => row);
       const liveMatches: ApprovedMatchInput[] = competition.fixtures
         .filter((fixture) => fixture.status === 'IN_PROGRESS')
         .map((fixture) => ({
@@ -79,7 +84,7 @@ export class PublicService {
           awayGoals: fixture.result?.awayGoals ?? 0
         }));
       const liveStandings = liveMatches.length > 0
-        ? calculateStandings(competition.teams, [...approvedMatches, ...liveMatches]).map(({ teamNumber, ...row }) => row)
+        ? calculateStandings(competition.teams, [...approvedMatches, ...liveMatches], rulings).map(({ teamNumber, ...row }) => row)
         : null;
       const playerStatistics = await this.playerStatisticsService.competitionStatistics(competition.id, true);
       const awards = await this.prisma.tournamentAward.findMany({

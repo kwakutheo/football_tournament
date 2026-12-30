@@ -12,6 +12,11 @@ export interface ApprovedMatchInput {
   awayGoals: number;
 }
 
+export interface TieBreakerRulingInput {
+  position: number;
+  teamIds: string[];
+}
+
 export interface StandingRow {
   rank: number;
   teamId: string;
@@ -163,7 +168,36 @@ function primaryGroups(rows: WorkingRow[]): string[][] {
   }).map(([, ids]) => ids);
 }
 
-export function calculateStandings(teams: StandingsTeamInput[], matches: ApprovedMatchInput[]): StandingRow[] {
+export function applyTieBreakerRulings(rows: StandingRow[], rulings: TieBreakerRulingInput[]): StandingRow[] {
+  const resolvedRows = [...rows];
+
+  for (const ruling of rulings) {
+    const unresolvedGroup = resolvedRows.filter((row) => (
+      row.requiresCommitteeDecision &&
+      row.rank === ruling.position &&
+      row.tiedTeamIds.length === ruling.teamIds.length &&
+      row.tiedTeamIds.every((teamId) => ruling.teamIds.includes(teamId))
+    ));
+    if (unresolvedGroup.length !== ruling.teamIds.length) continue;
+
+    const rowsByTeamId = new Map(unresolvedGroup.map((row) => [row.teamId, row]));
+    ruling.teamIds.forEach((teamId, index) => {
+      const row = rowsByTeamId.get(teamId);
+      if (!row) return;
+      const rowIndex = resolvedRows.findIndex((candidate) => candidate.teamId === teamId);
+      resolvedRows[rowIndex] = {
+        ...row,
+        rank: ruling.position + index,
+        requiresCommitteeDecision: false,
+        tiedTeamIds: []
+      };
+    });
+  }
+
+  return resolvedRows.sort((left, right) => left.rank - right.rank);
+}
+
+export function calculateStandings(teams: StandingsTeamInput[], matches: ApprovedMatchInput[], rulings: TieBreakerRulingInput[] = []): StandingRow[] {
   const teamIds = new Set(teams.map(({ id }) => id));
   const overallStats = calculateStats(teamIds, matches);
   const rows: WorkingRow[] = teams.map((team) => {
@@ -189,13 +223,14 @@ export function calculateStandings(teams: StandingsTeamInput[], matches: Approve
   });
 
   if (rows.every((row) => row.played === 0)) {
-    return [...rows]
+    const alphabeticalRows = [...rows]
       .sort((left, right) => left.teamName.localeCompare(right.teamName, undefined, { sensitivity: 'base' }) || left.teamId.localeCompare(right.teamId))
       .map((row, index) => ({
         ...row,
         rank: index + 1
       }))
       .map(({ stats, ...row }) => row);
+    return applyTieBreakerRulings(alphabeticalRows, rulings);
   }
 
   const resolvedGroups = primaryGroups(rows).flatMap((teamGroup) => {
@@ -219,5 +254,5 @@ export function calculateStandings(teams: StandingsTeamInput[], matches: Approve
     position += group.teamIds.length;
   }
 
-  return result.map(({ stats, ...row }) => row);
+  return applyTieBreakerRulings(result.map(({ stats, ...row }) => row), rulings);
 }

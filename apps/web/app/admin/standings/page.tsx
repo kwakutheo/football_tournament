@@ -36,12 +36,31 @@ interface StandingRow {
   tiedTeamIds: string[];
 }
 
+interface TieGroup {
+  position: number;
+  teamIds: string[];
+  teams: Array<{ id: string; name: string }>;
+}
+
+interface TieBreakerRuling {
+  id: string;
+  position: number;
+  reason: string;
+  decidedAt: string;
+  decidedBy: { id: string; fullName: string; username: string };
+  teamIds: string[];
+  teams: Array<{ id: string; name: string; rank: number }>;
+}
+
 interface StandingsResponse {
   competitionId: string;
   competitionCode: CompetitionCode;
   competitionName: string;
   approvedResultCount: number;
   standings: StandingRow[];
+  tieGroups: TieGroup[];
+  unresolvedTies: TieGroup[];
+  tieBreakerRulings: TieBreakerRuling[];
 }
 
 function ordinal(rank: number): string {
@@ -56,6 +75,10 @@ export default function StandingsPage() {
   const [standings, setStandings] = useState<Record<string, StandingsResponse>>({});
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [rulingOrders, setRulingOrders] = useState<Record<string, string[]>>({});
+  const [rulingReasons, setRulingReasons] = useState<Record<string, string>>({});
+  const [savingRuling, setSavingRuling] = useState('');
+  const [rulingMessage, setRulingMessage] = useState('');
 
   async function refresh(): Promise<void> {
     const token = getStoredAuthToken();
@@ -89,6 +112,52 @@ export default function StandingsPage() {
   }
 
   useEffect(() => { void refresh(); }, []);
+
+  function rulingKey(competitionId: string, position: number): string {
+    return `${competitionId}:${position}`;
+  }
+
+  function updateRulingOrder(key: string, index: number, teamId: string, currentOrder: string[]): void {
+    setRulingOrders((current) => {
+      const next = [...(current[key] ?? currentOrder)];
+      const previousIndex = next.indexOf(teamId);
+      if (previousIndex >= 0 && previousIndex !== index) {
+        [next[index], next[previousIndex]] = [next[previousIndex]!, next[index]!];
+      } else {
+        next[index] = teamId;
+      }
+      return { ...current, [key]: next };
+    });
+  }
+
+  async function saveRuling(competitionId: string, group: TieGroup, existing?: TieBreakerRuling): Promise<void> {
+    const token = getStoredAuthToken();
+    if (!token) {
+      window.location.href = '/login';
+      return;
+    }
+    const key = rulingKey(competitionId, group.position);
+    const teamIds = rulingOrders[key] ?? existing?.teamIds ?? group.teamIds;
+    const reason = (rulingReasons[key] ?? existing?.reason ?? '').trim();
+    if (reason.length < 2) {
+      setRulingMessage('Add the committee reason before saving the ruling.');
+      return;
+    }
+    setSavingRuling(key);
+    setRulingMessage('');
+    try {
+      const response = await apiRequest<StandingsResponse>(`/competitions/${competitionId}/tie-breaker-rulings`, {
+        method: 'POST',
+        body: JSON.stringify({ position: group.position, teamIds, reason })
+      }, token);
+      setStandings((current) => ({ ...current, [competitionId]: response }));
+      setRulingMessage('Committee ruling saved. The official table has been updated.');
+    } catch (saveError) {
+      setRulingMessage(saveError instanceof Error ? saveError.message : 'Could not save the committee ruling.');
+    } finally {
+      setSavingRuling('');
+    }
+  }
 
   if (loading) {
     return <div className="rounded-2xl border border-slate-200 bg-white p-8 text-sm text-slate-500">Loading league tables…</div>;
@@ -192,6 +261,67 @@ export default function StandingsPage() {
                         </tbody>
                       </table>
                     </div>
+
+                    {response.tieGroups.length > 0 && (
+                      <div className="border-t border-slate-100 bg-slate-50/70 p-6">
+                        <div className="flex items-start gap-3">
+                          <AlertTriangle className="mt-0.5 shrink-0 text-amber-600" size={18} />
+                          <div>
+                            <h4 className="font-bold text-pitch-950">Committee tie-breaker decisions</h4>
+                            <p className="mt-1 text-sm leading-6 text-slate-500">Use this only when the official tie-break rules cannot separate teams. The order you save becomes the official table order and is audited.</p>
+                          </div>
+                        </div>
+                        <div className="mt-5 space-y-4">
+                          {response.tieGroups.map((group) => {
+                            const existing = response.tieBreakerRulings.find((ruling) => ruling.position === group.position);
+                            const key = rulingKey(competition.id, group.position);
+                            const order = rulingOrders[key] ?? existing?.teamIds ?? group.teamIds;
+                            const reason = rulingReasons[key] ?? existing?.reason ?? '';
+                            return (
+                              <div className="rounded-2xl border border-slate-200 bg-white p-4" key={key}>
+                                <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
+                                  <div>
+                                    <p className="text-xs font-bold uppercase tracking-[0.14em] text-coral">Tied at position {group.position}</p>
+                                    <p className="mt-1 text-sm text-slate-500">Choose the final order from first place in this tied group.</p>
+                                  </div>
+                                  {existing && <span className="rounded-full bg-emerald-50 px-3 py-1 text-xs font-bold text-emerald-700">Decision recorded</span>}
+                                </div>
+                                <div className="mt-4 grid gap-3 sm:grid-cols-2">
+                                  {order.map((teamId, index) => (
+                                    <label className="text-xs font-bold uppercase tracking-[0.12em] text-slate-400" key={`${key}-${index}`}>
+                                      {ordinal(index + group.position)} place
+                                      <select
+                                        className="mt-2 w-full rounded-xl border border-slate-200 bg-white px-3 py-3 text-sm font-medium normal-case tracking-normal text-pitch-950 outline-none focus:border-coral"
+                                        onChange={(event) => updateRulingOrder(key, index, event.target.value, order)}
+                                        value={teamId}
+                                      >
+                                        {group.teams.map((team) => <option key={team.id} value={team.id}>{team.name}</option>)}
+                                      </select>
+                                    </label>
+                                  ))}
+                                </div>
+                                <label className="mt-4 block text-xs font-bold uppercase tracking-[0.12em] text-slate-400">
+                                  Committee reason
+                                  <textarea
+                                    className="mt-2 min-h-20 w-full rounded-xl border border-slate-200 px-3 py-3 text-sm font-medium normal-case tracking-normal text-pitch-950 outline-none focus:border-coral"
+                                    onChange={(event) => setRulingReasons((current) => ({ ...current, [key]: event.target.value }))}
+                                    placeholder="Explain why the committee selected this order"
+                                    value={reason}
+                                  />
+                                </label>
+                                <div className="mt-4 flex flex-col gap-3 text-sm sm:flex-row sm:items-center sm:justify-between">
+                                  {existing ? <p className="text-slate-400">Last decided by {existing.decidedBy.fullName}</p> : <p className="text-amber-700">No final decision recorded yet.</p>}
+                                  <button className="rounded-xl bg-pitch-950 px-4 py-3 font-bold text-white disabled:cursor-not-allowed disabled:opacity-50" disabled={savingRuling === key} onClick={() => void saveRuling(competition.id, group, existing)} type="button">
+                                    {savingRuling === key ? 'Saving…' : existing ? 'Update ruling' : 'Save ruling'}
+                                  </button>
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                        {rulingMessage && <p className="mt-4 rounded-xl bg-white px-4 py-3 text-sm font-medium text-slate-600">{rulingMessage}</p>}
+                      </div>
+                    )}
                   </>
                 )}
               </section>
