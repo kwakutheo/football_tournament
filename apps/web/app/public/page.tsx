@@ -150,8 +150,8 @@ export default function PublicCompetitionPage() {
         <section className="mt-3 overflow-hidden rounded-[1.75rem] bg-pitch-900 text-white shadow-xl shadow-pitch-900/15 sm:mt-8 sm:rounded-[2rem]">
           <div className="grid gap-4 p-4 sm:gap-8 sm:p-8 lg:grid-cols-[1.15fr_.85fr] lg:items-center lg:p-10">
             <div className="min-w-0">
-              <p className="inline-flex items-center gap-2 rounded-full bg-coral/15 px-3 py-1.5 text-[11px] font-bold uppercase tracking-[0.14em] text-coral sm:text-xs"><span className="h-1.5 w-1.5 rounded-full bg-coral" /> Welcome to Otwetiri football</p>
-              <h1 className="mt-3 max-w-3xl text-xl font-extrabold leading-tight tracking-tight sm:mt-5 sm:text-3xl lg:text-4xl">{tournament.name}</h1>
+              <p className="inline-flex items-center gap-2 rounded-full bg-coral/15 px-3 py-1.5 text-[11px] font-bold uppercase tracking-[0.14em] text-coral sm:text-xs"><span className="h-1.5 w-1.5 rounded-full bg-coral" /> Otwetiri Community Football Tournament</p>
+              <h1 className="mt-3 hidden max-w-3xl text-xl font-extrabold leading-tight tracking-tight sm:mt-5 sm:block sm:text-3xl lg:text-4xl">{tournament.name}</h1>
               <div className="hidden">
               </div>
               <div className="hidden">
