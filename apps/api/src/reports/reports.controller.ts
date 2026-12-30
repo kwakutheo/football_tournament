@@ -51,4 +51,28 @@ export class ReportsController {
     response.setHeader('Content-Disposition', 'attachment; filename="otwetiri-standings.csv"');
     return this.reportsService.toCsv(['competition', 'competitionName', 'rank', 'teamId', 'teamName', 'suburbName', 'played', 'wins', 'draws', 'losses', 'goalsFor', 'goalsAgainst', 'goalDifference', 'points', 'requiresCommitteeDecision'], rows);
   }
+
+  @Get('fixtures/export.pdf')
+  async exportFixturesPdf(@Query('tournamentId') tournamentId: string | undefined, @Res() response: Response): Promise<void> {
+    const pdf = await this.reportsService.fixturesPdf(tournamentId);
+    response.setHeader('Content-Type', 'application/pdf');
+    response.setHeader('Content-Disposition', 'attachment; filename="otwetiri-fixtures.pdf"');
+    response.send(pdf);
+  }
+
+  @Get('results/export.pdf')
+  async exportResultsPdf(@Query('tournamentId') tournamentId: string | undefined, @Res() response: Response): Promise<void> {
+    const pdf = await this.reportsService.resultsPdf(tournamentId);
+    response.setHeader('Content-Type', 'application/pdf');
+    response.setHeader('Content-Disposition', 'attachment; filename="otwetiri-results.pdf"');
+    response.send(pdf);
+  }
+
+  @Get('standings/export.pdf')
+  async exportStandingsPdf(@Query('tournamentId') tournamentId: string | undefined, @Res() response: Response): Promise<void> {
+    const pdf = await this.reportsService.standingsPdf(tournamentId);
+    response.setHeader('Content-Type', 'application/pdf');
+    response.setHeader('Content-Disposition', 'attachment; filename="otwetiri-standings.pdf"');
+    response.send(pdf);
+  }
 }

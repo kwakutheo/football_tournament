@@ -177,7 +177,7 @@ export default function PublicCompetitionPage() {
         <section className="mt-3 overflow-hidden rounded-[1.75rem] bg-pitch-900 text-white shadow-xl shadow-pitch-900/15 sm:mt-8 sm:rounded-[2rem]">
           <div className="grid gap-4 p-4 sm:gap-8 sm:p-8 lg:grid-cols-[1.15fr_.85fr] lg:items-center lg:p-10">
             <div className="min-w-0">
-              <p className="inline-flex items-center gap-2 rounded-full bg-coral/15 px-3 py-1.5 text-[11px] font-bold uppercase tracking-[0.14em] text-coral sm:text-xs"><span className="h-1.5 w-1.5 rounded-full bg-coral" /> Otwetiri Community Football Tournament</p>
+              <p className="inline-flex items-center gap-2 rounded-full bg-coral/15 px-3 py-1.5 text-[11px] font-bold uppercase tracking-[0.14em] text-coral sm:text-xs"><span className="h-1.5 w-1.5 rounded-full bg-coral" /> Otwetiri Football Tournament</p>
               <h1 className="mt-3 hidden max-w-3xl text-xl font-extrabold leading-tight tracking-tight sm:mt-5 sm:block sm:text-3xl lg:text-4xl">{tournament.name}</h1>
               <div className="hidden">
               </div>
@@ -194,7 +194,7 @@ export default function PublicCompetitionPage() {
                 <>
                   <div className="flex items-center justify-between gap-3"><p className="text-xs font-bold uppercase tracking-[0.16em] text-coral">{liveMatches[0].phase === 'HALF_TIME' ? 'Half-time' : 'Live now'}</p><span className="inline-flex items-center gap-1.5 text-xs font-bold text-white"><span className="h-2 w-2 animate-pulse rounded-full bg-coral" /> {matchClockLabel(liveMatches[0], clockNow)}</span></div>
                   <div className="mt-5 grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 text-center"><p className="break-words text-sm font-bold sm:text-base">{liveMatches[0].homeTeam.name}</p><p className="rounded-lg bg-white/10 px-3 py-2 text-2xl font-extrabold">{liveMatches[0].result?.homeGoals ?? 0} – {liveMatches[0].result?.awayGoals ?? 0}</p><p className="break-words text-sm font-bold sm:text-base">{liveMatches[0].awayTeam.name}</p></div>
-                  <Link className="mt-5 inline-flex items-center gap-1 text-sm font-bold text-coral" href="/public/live">Open live scores <ArrowRight size={15} /></Link>
+                  <Link className="mt-5 inline-flex items-center gap-1 text-sm font-bold text-coral" href="/public/live">View details <ArrowRight size={15} /></Link>
                 </>
               ) : nextMatch ? (
                 <>
