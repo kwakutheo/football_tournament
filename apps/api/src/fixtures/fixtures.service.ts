@@ -145,8 +145,8 @@ export class FixturesService {
     if (!fixture) {
       throw new NotFoundException('Fixture not found');
     }
-    if (fixture.status === 'COMPLETED' || fixture.status === 'CANCELLED') {
-      throw new ConflictException('The lineup cannot be changed after the match is completed or cancelled');
+    if (fixture.status !== FixtureStatus.SCHEDULED && fixture.status !== FixtureStatus.POSTPONED) {
+      throw new ConflictException('The lineup cannot be changed after the match has started');
     }
     const playerIds = dto.entries.map((entry) => entry.playerId);
     if (new Set(playerIds).size !== playerIds.length) {
@@ -156,9 +156,16 @@ export class FixturesService {
     if (dto.entries.some((entry) => !teamIds.has(entry.teamId))) {
       throw new BadRequestException('Lineup players must belong to one of the participating teams');
     }
+    const shirtNumbers = dto.entries.flatMap((entry) => entry.shirtNumber === undefined ? [] : [entry.shirtNumber]);
+    if (new Set(shirtNumbers).size !== shirtNumbers.length) {
+      throw new BadRequestException('Every shirt number must be unique within the match lineup');
+    }
     const captainCounts = new Map<string, number>();
     const starterCounts = new Map<string, number>();
     for (const entry of dto.entries) {
+      if (entry.isCaptain && entry.role !== LineupRole.STARTER) {
+        throw new BadRequestException('Only a starting player can be named captain');
+      }
       if (entry.isCaptain) captainCounts.set(entry.teamId, (captainCounts.get(entry.teamId) ?? 0) + 1);
       if (entry.role === LineupRole.STARTER) starterCounts.set(entry.teamId, (starterCounts.get(entry.teamId) ?? 0) + 1);
     }
@@ -167,6 +174,17 @@ export class FixturesService {
     }
     if ([...starterCounts.values()].some((count) => count > 11)) {
       throw new BadRequestException('A team lineup cannot have more than eleven starters');
+    }
+    for (const team of [fixture.homeTeam, fixture.awayTeam]) {
+      const teamEntries = dto.entries.filter((entry) => entry.teamId === team.id);
+      const starters = teamEntries.filter((entry) => entry.role === LineupRole.STARTER);
+      if (starters.length !== 11) {
+        throw new BadRequestException(`${team.name} must have exactly eleven starters before the lineup can be saved`);
+      }
+      const startingGoalkeepers = starters.filter((entry) => entry.isGoalkeeper);
+      if (startingGoalkeepers.length !== 1) {
+        throw new BadRequestException(`${team.name} must have exactly one designated starting goalkeeper before the lineup can be saved`);
+      }
     }
     const registrations = await this.prisma.playerRegistration.findMany({
       where: { competitionId: fixture.competitionId, status: 'ACTIVE', playerId: { in: playerIds } }

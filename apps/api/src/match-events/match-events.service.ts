@@ -188,6 +188,12 @@ export class MatchEventsService {
     if (dto.type === 'SUBSTITUTION' && !dto.relatedPlayerId) {
       throw new BadRequestException('A substitution requires the player coming on and the player leaving');
     }
+    if (dto.type === 'SUBSTITUTION') {
+      const substitutionsUsed = fixture.events.filter((event) => event.id !== ignoredEventId && event.teamId === dto.teamId && event.type === 'SUBSTITUTION').length;
+      if (substitutionsUsed >= 5) {
+        throw new BadRequestException('A team is allowed a maximum of five substitutions per match');
+      }
+    }
     if (dto.type !== 'GOAL' && dto.type !== 'SUBSTITUTION' && dto.relatedPlayerId) {
       throw new BadRequestException('Only goals and substitutions can reference a second player');
     }
@@ -213,6 +219,15 @@ export class MatchEventsService {
         }
       });
     if (dto.type === 'SUBSTITUTION') {
+      const substitutedOutPlayers = new Set(
+        fixture.events
+          .filter((event) => event.id !== ignoredEventId && event.teamId === dto.teamId && event.type === 'SUBSTITUTION' && event.minute <= dto.minute)
+          .sort((left, right) => left.minute - right.minute || left.createdAt.getTime() - right.createdAt.getTime())
+          .flatMap((event) => event.relatedPlayerId ? [event.relatedPlayerId] : [])
+      );
+      if (substitutedOutPlayers.has(dto.playerId)) {
+        throw new BadRequestException('A player who has left the match cannot return unless rolling substitutions are enabled');
+      }
       if (activePlayers.has(dto.playerId)) {
         throw new BadRequestException('The player coming on is already on the field');
       }
