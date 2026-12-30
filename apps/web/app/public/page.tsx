@@ -237,7 +237,7 @@ export default function PublicCompetitionPage() {
             <p className="mt-4 text-xs leading-5 text-slate-400">Points are calculated from approved match results.</p>
           </div>
 
-          <div className="min-w-0 rounded-2xl border border-pitch-900/10 bg-white p-4 shadow-soft sm:p-6">
+          <div className="hidden min-w-0 rounded-2xl border border-pitch-900/10 bg-white p-4 shadow-soft sm:p-6">
             <div className="flex items-center justify-between gap-3 border-b border-slate-100 pb-4"><div><p className="text-xs font-bold uppercase tracking-[0.16em] text-coral">Latest results</p><h2 className="mt-1.5 text-xl font-extrabold sm:text-2xl">How teams are doing</h2></div><CheckCircle2 className="shrink-0 text-pitch-500" size={21} /></div>
             <div className="mt-4 space-y-3">{recentResults.map((fixture) => <div className="rounded-xl bg-slate-50 p-3.5" key={fixture.id}><p className="text-[11px] font-bold uppercase tracking-[0.1em] text-slate-400">Match {fixture.matchNumber} · {shortDateLabel(fixture.matchDate)}</p><div className="mt-2 grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 text-sm"><span className="break-words font-semibold text-pitch-950">{fixture.homeTeam.name}</span><span className="rounded-md bg-white px-2 py-1 font-extrabold text-pitch-950">{fixture.result?.homeGoals} – {fixture.result?.awayGoals}</span><span className="break-words text-right font-semibold text-pitch-950">{fixture.awayTeam.name}</span></div></div>)}{recentResults.length === 0 && <p className="rounded-xl bg-slate-50 p-5 text-sm text-slate-500">Approved results will appear here after matches are completed.</p>}</div>
           </div>
