@@ -164,6 +164,18 @@ export default function PublicCompetitionPage() {
   const nextMatch = upcoming[0] ?? null;
   const recentResults = [...completedMatches].reverse().slice(0, 3);
   const leaders = [...competition.playerStatistics].sort((left, right) => right.goals - left.goals || right.assists - left.assists).slice(0, 5);
+  const motmLeaders = [...competition.playerStatistics]
+    .filter((stat) => stat.motmCount > 0)
+    .sort((left, right) => right.motmCount - left.motmCount || left.player.fullName.localeCompare(right.player.fullName))
+    .slice(0, 5);
+  let previousMotmCount = -1;
+  let previousMotmRank = 0;
+  const rankedMotmLeaders = motmLeaders.map((stat, index) => {
+    const rank = stat.motmCount === previousMotmCount ? previousMotmRank : index + 1;
+    previousMotmCount = stat.motmCount;
+    previousMotmRank = rank;
+    return { ...stat, rank };
+  });
   const seasonLabel = tournament.seasonLabel || 'Current season';
   const liveFriendlyMatches = friendlyMatches.filter((match) => match.status === 'IN_PROGRESS');
   const liveStandingsAvailable = liveMatches.length > 0 && competition.liveStandings !== null;
@@ -220,7 +232,7 @@ export default function PublicCompetitionPage() {
         <section className="mt-8 flex flex-col gap-4 sm:mt-10 sm:flex-row sm:items-end sm:justify-between">
           <div className="flex w-full rounded-xl border border-pitch-900/10 bg-white p-1.5 shadow-sm sm:w-fit" role="tablist" aria-label="Competition divisions">
             {tournament.competitions.map((item) => <button aria-selected={selectedCompetitionId === item.id} className={`min-h-[42px] flex-1 rounded-lg px-3 py-2 text-sm font-bold transition sm:flex-none sm:px-5 ${selectedCompetitionId === item.id ? 'bg-pitch-900 text-white' : 'text-pitch-700 hover:bg-pitch-50'}`} key={item.id} onClick={() => setSelectedCompetitionId(item.id)} role="tab" type="button">{item.code === 'JUNIOR' ? 'Junior Division' : 'Senior Division'}</button>)}
-            <button aria-selected={selectedCompetitionId === 'friendly'} className={`min-h-[42px] flex-1 rounded-lg px-3 py-2 text-sm font-bold transition sm:flex-none sm:px-5 ${selectedCompetitionId === 'friendly' ? 'bg-pitch-900 text-white' : 'text-pitch-700 hover:bg-pitch-50'}`} onClick={() => setSelectedCompetitionId('friendly')} role="tab" type="button">Friendly</button>
+            <button aria-selected={selectedCompetitionId === 'friendly'} className={`min-h-[42px] flex-1 rounded-lg px-3 py-2 text-sm font-bold transition sm:flex-none sm:px-5 ${selectedCompetitionId === 'friendly' ? 'bg-pitch-900 text-white' : 'text-pitch-700 hover:bg-pitch-50'}`} onClick={() => setSelectedCompetitionId('friendly')} role="tab" type="button">Friendly Matches</button>
           </div>
         </section>
 
@@ -362,8 +374,9 @@ export default function PublicCompetitionPage() {
 
         <section className="mt-5 grid gap-5 lg:grid-cols-2" id="players">
           <div className="min-w-0 rounded-2xl bg-pitch-900 p-5 text-white sm:p-6">
-            <div className="flex items-center gap-3"><Medal className="text-coral" size={21} /><div><p className="text-xs font-bold uppercase tracking-[0.16em] text-coral">Recognition</p><h2 className="mt-1 text-xl font-extrabold sm:text-2xl">Tournament awards</h2></div></div>
-            <div className="mt-5 space-y-3">{competition.awards.map((award) => <Link className="block rounded-xl border border-white/10 bg-white/5 p-3.5 transition hover:bg-white/10" href={`/public/players/${award.player.id}`} key={award.id}><p className="text-xs font-bold uppercase tracking-[0.1em] text-white/45">{awardLabels[award.awardType]}</p><p className="mt-1 font-bold text-white">{award.player.fullName}</p></Link>)}{competition.awards.length === 0 && <p className="rounded-xl border border-white/10 bg-white/5 p-4 text-sm leading-6 text-white/60">Awards will be announced here when the committee makes its decisions.</p>}</div>
+            <div className="flex items-center gap-3"><Medal className="text-coral" size={21} /><div><p className="text-xs font-bold uppercase tracking-[0.16em] text-coral">Recognition</p><h2 className="mt-1 text-xl font-extrabold sm:text-2xl">Man of the Match leaders</h2></div></div>
+            <div className="mt-5 space-y-3">{rankedMotmLeaders.map((stat) => <Link className="flex items-center gap-3 rounded-xl border border-white/10 bg-white/5 p-3.5 transition hover:bg-white/10" href={`/public/players/${stat.playerId}`} key={stat.playerId}><span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-coral text-xs font-extrabold text-pitch-950">{stat.rank}</span><div className="min-w-0 flex-1"><p className="truncate font-bold text-white">{stat.player.fullName}</p><p className="mt-1 text-xs text-white/50">{stat.motmCount} MOTM {stat.motmCount === 1 ? 'award' : 'awards'}</p></div><Medal className="shrink-0 text-coral" size={18} /></Link>)}{rankedMotmLeaders.length === 0 && <p className="rounded-xl border border-white/10 bg-white/5 p-4 text-sm leading-6 text-white/60">Man of the Match rankings will appear after approved match results are recorded.</p>}</div>
+            {competition.awards.length > 0 && <div className="mt-5 border-t border-white/10 pt-5"><p className="text-xs font-bold uppercase tracking-[0.16em] text-coral">Committee awards</p><div className="mt-3 space-y-2">{competition.awards.map((award) => <Link className="block rounded-xl border border-white/10 bg-white/5 p-3 transition hover:bg-white/10" href={`/public/players/${award.player.id}`} key={award.id}><p className="text-xs font-bold uppercase tracking-[0.1em] text-white/45">{awardLabels[award.awardType]}</p><p className="mt-1 font-bold text-white">{award.player.fullName}</p></Link>)}</div></div>}
           </div>
           <div className="min-w-0 rounded-2xl bg-coral p-5 text-pitch-950 sm:p-6">
             <div className="flex items-center gap-3"><UsersRound size={21} /><div><p className="text-xs font-bold uppercase tracking-[0.16em] text-pitch-900/60">Player statistics</p><h2 className="mt-1 text-xl font-extrabold sm:text-2xl">Top scorers</h2></div></div>
