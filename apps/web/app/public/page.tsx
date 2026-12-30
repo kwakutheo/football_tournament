@@ -164,7 +164,6 @@ export default function PublicCompetitionPage() {
         </section>
 
         <section className="mt-8 flex flex-col gap-4 sm:mt-10 sm:flex-row sm:items-end sm:justify-between">
-          <div><p className="text-xs font-bold uppercase tracking-[0.16em] text-coral">Choose a competition</p><h2 className="mt-1.5 text-2xl font-extrabold tracking-tight sm:text-3xl">Follow your division</h2></div>
           <div className="flex rounded-xl border border-pitch-900/10 bg-white p-1.5 shadow-sm" role="tablist" aria-label="Competition divisions">
             {tournament.competitions.map((item) => <button aria-selected={item.id === competition.id} className={`min-h-[42px] rounded-lg px-4 py-2 text-sm font-bold transition sm:px-5 ${item.id === competition.id ? 'bg-pitch-900 text-white' : 'text-pitch-700 hover:bg-pitch-50'}`} key={item.id} onClick={() => setSelectedCompetitionId(item.id)} role="tab" type="button">{item.code === 'JUNIOR' ? 'Junior' : 'Senior'}</button>)}
           </div>
