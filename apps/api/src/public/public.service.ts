@@ -70,6 +70,17 @@ export class PublicService {
         };
       });
       const standings = calculateStandings(competition.teams, approvedMatches).map(({ teamNumber, ...row }) => row);
+      const liveMatches: ApprovedMatchInput[] = competition.fixtures
+        .filter((fixture) => fixture.status === 'IN_PROGRESS')
+        .map((fixture) => ({
+          homeTeamId: fixture.homeTeamId,
+          awayTeamId: fixture.awayTeamId,
+          homeGoals: fixture.result?.homeGoals ?? 0,
+          awayGoals: fixture.result?.awayGoals ?? 0
+        }));
+      const liveStandings = liveMatches.length > 0
+        ? calculateStandings(competition.teams, [...approvedMatches, ...liveMatches]).map(({ teamNumber, ...row }) => row)
+        : null;
       const playerStatistics = await this.playerStatisticsService.competitionStatistics(competition.id, true);
       const awards = await this.prisma.tournamentAward.findMany({
         where: { competitionId: competition.id },
@@ -104,6 +115,7 @@ export class PublicService {
         teams: competition.teams.map(({ id, name, suburbName }) => ({ id, name, suburbName })),
         fixtures,
         standings,
+        liveStandings,
         playerStatistics,
         awards
       };
