@@ -7,7 +7,7 @@ import { apiRequest } from '../../../lib/api-client';
 import { PublicHeader } from '../../../components/public-header';
 
 interface LiveEvent { id: string; type: string; period: 'FIRST_HALF' | 'SECOND_HALF'; minute: number; addedTime: number | null; notes: string | null; team: { id: string; name: string }; player: { id: string; fullName: string } | null; relatedPlayer: { id: string; fullName: string } | null; }
-interface LiveMatch { matchType: 'OFFICIAL' | 'FRIENDLY'; id: string; matchNumber: number | null; matchDate: string | null; kickOffTime: string | null; venue: string | null; phase: 'FIRST_HALF' | 'HALF_TIME' | 'SECOND_HALF' | 'FULL_TIME'; competition: { code: string; name: string }; homeTeam: { id: string; name: string; suburbName: string }; awayTeam: { id: string; name: string; suburbName: string }; score: { homeGoals: number; awayGoals: number }; events: LiveEvent[]; }
+interface LiveMatch { matchType: 'OFFICIAL' | 'FRIENDLY'; id: string; matchNumber: number | null; matchDate: string | null; kickOffTime: string | null; venue: string | null; phase: 'FIRST_HALF' | 'HALF_TIME' | 'SECOND_HALF' | 'FULL_TIME'; firstHalfStartedAt: string | null; halfTimeAt: string | null; secondHalfStartedAt: string | null; fullTimeAt: string | null; competition: { code: string; name: string }; homeTeam: { id: string; name: string; suburbName: string }; awayTeam: { id: string; name: string; suburbName: string }; score: { homeGoals: number; awayGoals: number }; events: LiveEvent[]; }
 
 const eventLabels: Record<string, string> = { GOAL: 'Goal', PENALTY_SCORED: 'Penalty scored', PENALTY_MISSED: 'Penalty missed', GOALKEEPER_SAVE: 'Goalkeeper save', SUBSTITUTION: 'Substitution', YELLOW_CARD: 'Yellow card', RED_CARD: 'Red card', INJURY: 'Injury' };
 
@@ -15,9 +15,24 @@ function eventTimeLabel(event: LiveEvent): string {
   return `${event.minute}${event.addedTime ? `+${event.addedTime}` : ''}' (${event.period === 'FIRST_HALF' ? '1H' : '2H'})`;
 }
 
+function matchClockLabel(match: LiveMatch, now: number): string {
+  if (match.phase === 'HALF_TIME') return 'HALF-TIME';
+  const startedAt = match.phase === 'SECOND_HALF' ? match.secondHalfStartedAt : match.firstHalfStartedAt;
+  if (!startedAt || now === 0) return 'LIVE';
+  const elapsedMinutes = Math.max(0, Math.floor((now - new Date(startedAt).getTime()) / 60000));
+  return `${match.phase === 'SECOND_HALF' ? 45 + elapsedMinutes + 1 : elapsedMinutes + 1}'`;
+}
+
 export default function PublicLivePage() {
   const [matches, setMatches] = useState<LiveMatch[]>([]);
+  const [clockNow, setClockNow] = useState(0);
   const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    setClockNow(Date.now());
+    const timer = window.setInterval(() => setClockNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -53,9 +68,10 @@ export default function PublicLivePage() {
           <section className="mt-6 space-y-5 sm:space-y-6">
             {matches.map((match) => (
               <article className="rounded-2xl border border-slate-200 bg-white p-4 shadow-soft sm:p-6" key={match.id}>
+                {(() => { const clockLabel = matchClockLabel(match, clockNow); return <>
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="rounded-full bg-coral/20 px-3 py-1 text-[11px] font-bold uppercase tracking-[0.12em] text-pitch-700 sm:text-xs">{match.matchType === 'FRIENDLY' ? 'Friendly match' : `${match.competition.code} · Match ${match.matchNumber}`}</span>
-                  <span className={`inline-flex shrink-0 items-center gap-1.5 text-xs font-bold ${match.phase === 'HALF_TIME' ? 'text-amber-600' : 'text-red-600'}`}><span className={`h-2 w-2 rounded-full ${match.phase === 'HALF_TIME' ? 'bg-amber-500' : 'animate-pulse bg-red-600'}`} />{match.phase === 'HALF_TIME' ? 'HALF-TIME' : 'LIVE'}</span>
+                  <span className={`inline-flex shrink-0 items-center gap-1.5 text-xs font-bold ${match.phase === 'HALF_TIME' ? 'text-amber-600' : 'text-red-600'}`}><span className={`h-2 w-2 rounded-full ${match.phase === 'HALF_TIME' ? 'bg-amber-500' : 'animate-pulse bg-red-600'}`} />{clockLabel}</span>
                 </div>
                 <div className="mt-5 grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 text-center sm:mt-6 sm:gap-4">
                   <div className="min-w-0">
@@ -82,6 +98,7 @@ export default function PublicLivePage() {
                     ))}
                   </div>
                 )}
+                </>; })()}
               </article>
             ))}
           </section>

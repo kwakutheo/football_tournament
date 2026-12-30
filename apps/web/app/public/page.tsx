@@ -17,6 +17,10 @@ interface Fixture {
   venue: string | null;
   status: string;
   phase: string;
+  firstHalfStartedAt: string | null;
+  halfTimeAt: string | null;
+  secondHalfStartedAt: string | null;
+  fullTimeAt: string | null;
   homeTeam: Team;
   awayTeam: Team;
   result: { homeGoals: number | null; awayGoals: number | null; referee: string | null; remarks: string | null } | null;
@@ -50,7 +54,7 @@ interface PlayerStat {
 interface Award { id: string; awardType: 'BEST_PLAYER' | 'GOAL_KING' | 'BEST_GOALKEEPER'; player: { id: string; fullName: string }; }
 interface Competition { id: string; name: string; code: CompetitionCode; teams: Team[]; fixtures: Fixture[]; standings: Standing[]; playerStatistics: PlayerStat[]; awards: Award[]; }
 interface Tournament { id: string; name: string; seasonLabel: string | null; description: string | null; location: string | null; startDate: string | null; endDate: string | null; status: string; competitions: Competition[]; }
-interface FriendlyMatch { id: string; matchDate: string | null; kickOffTime: string | null; venue: string | null; status: string; phase: string; homeTeam: { id: string; name: string }; awayTeam: { id: string; name: string }; result: { homeGoals: number; awayGoals: number } | null; }
+interface FriendlyMatch { id: string; matchDate: string | null; kickOffTime: string | null; venue: string | null; status: string; phase: string; firstHalfStartedAt: string | null; halfTimeAt: string | null; secondHalfStartedAt: string | null; fullTimeAt: string | null; homeTeam: { id: string; name: string }; awayTeam: { id: string; name: string }; result: { homeGoals: number; awayGoals: number } | null; }
 
 const awardLabels: Record<Award['awardType'], string> = { BEST_PLAYER: 'Best player', GOAL_KING: 'Top scorer', BEST_GOALKEEPER: 'Best goalkeeper' };
 
@@ -68,6 +72,14 @@ function isLive(fixture: Fixture): boolean {
   return ['LIVE', 'IN_PROGRESS'].includes(fixture.status);
 }
 
+function matchClockLabel(match: { phase: string; firstHalfStartedAt: string | null; secondHalfStartedAt: string | null }, now: number): string {
+  if (match.phase === 'HALF_TIME') return 'HALF-TIME';
+  const startedAt = match.phase === 'SECOND_HALF' ? match.secondHalfStartedAt : match.firstHalfStartedAt;
+  if (!startedAt || now === 0) return 'LIVE';
+  const elapsedMinutes = Math.max(0, Math.floor((now - new Date(startedAt).getTime()) / 60000));
+  return `${match.phase === 'SECOND_HALF' ? 45 + elapsedMinutes + 1 : elapsedMinutes + 1}'`;
+}
+
 function fixtureTimeLabel(fixture: Fixture): string {
   if (fixture.phase === 'HALF_TIME') return 'Half-time';
   if (isLive(fixture)) return 'Live now';
@@ -83,8 +95,15 @@ export default function PublicCompetitionPage() {
   const [tournament, setTournament] = useState<Tournament | null>(null);
   const [selectedCompetitionId, setSelectedCompetitionId] = useState('');
   const [friendlyMatches, setFriendlyMatches] = useState<FriendlyMatch[]>([]);
+  const [clockNow, setClockNow] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+
+  useEffect(() => {
+    setClockNow(Date.now());
+    const timer = window.setInterval(() => setClockNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, []);
 
   useEffect(() => {
     async function load(): Promise<void> {
@@ -165,7 +184,7 @@ export default function PublicCompetitionPage() {
             <aside className="rounded-2xl border border-white/10 bg-white/8 p-3 sm:p-5" aria-label="Matchday summary">
               {liveMatches[0] ? (
                 <>
-                  <div className="flex items-center justify-between gap-3"><p className="text-xs font-bold uppercase tracking-[0.16em] text-coral">{liveMatches[0].phase === 'HALF_TIME' ? 'Half-time' : 'Live now'}</p><span className="inline-flex items-center gap-1.5 text-xs font-bold text-white"><span className="h-2 w-2 animate-pulse rounded-full bg-coral" /> Updating live</span></div>
+                  <div className="flex items-center justify-between gap-3"><p className="text-xs font-bold uppercase tracking-[0.16em] text-coral">{liveMatches[0].phase === 'HALF_TIME' ? 'Half-time' : 'Live now'}</p><span className="inline-flex items-center gap-1.5 text-xs font-bold text-white"><span className="h-2 w-2 animate-pulse rounded-full bg-coral" /> {matchClockLabel(liveMatches[0], clockNow)}</span></div>
                   <div className="mt-5 grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 text-center"><p className="break-words text-sm font-bold sm:text-base">{liveMatches[0].homeTeam.name}</p><p className="rounded-lg bg-white/10 px-3 py-2 text-2xl font-extrabold">{liveMatches[0].result?.homeGoals ?? 0} – {liveMatches[0].result?.awayGoals ?? 0}</p><p className="break-words text-sm font-bold sm:text-base">{liveMatches[0].awayTeam.name}</p></div>
                   <Link className="mt-5 inline-flex items-center gap-1 text-sm font-bold text-coral" href="/public/live">Open live scores <ArrowRight size={15} /></Link>
                 </>
@@ -199,7 +218,7 @@ export default function PublicCompetitionPage() {
 
         {selectedCompetitionId === 'friendly' ? <section className="mt-5 rounded-2xl border border-pitch-900/10 bg-white p-4 shadow-soft sm:p-6" id="friendly-matches">
           <div className="flex items-center justify-between gap-3 border-b border-slate-100 pb-4"><div><p className="text-xs font-bold uppercase tracking-[0.16em] text-coral">Additional fixtures</p><h2 className="mt-1.5 text-xl font-extrabold sm:text-2xl">Friendly matches</h2></div><Link className="text-xs font-bold text-pitch-700 hover:underline" href="/public/live">Open live centre</Link></div>
-          {friendlyMatches.length === 0 ? <p className="mt-4 rounded-xl bg-slate-50 p-5 text-sm text-slate-500">No friendly matches have been published yet.</p> : <div className="mt-4 grid gap-3 sm:grid-cols-2">{friendlyMatches.map((match) => <div className="rounded-xl bg-slate-50 p-4" key={match.id}><div className="flex items-center justify-between gap-2"><p className="text-[11px] font-bold uppercase tracking-[0.1em] text-coral">Friendly match</p><span className="text-xs font-semibold text-slate-400">{match.phase === 'HALF_TIME' ? 'Half-time' : match.status === 'IN_PROGRESS' ? 'Live now' : match.result ? 'Full time' : match.kickOffTime || 'Time TBA'}</span></div><div className="mt-3 grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 text-sm"><span className="break-words font-semibold text-pitch-950">{match.homeTeam.name}</span><span className="rounded-md bg-white px-2 py-1 font-extrabold text-pitch-950">{match.result ? `${match.result.homeGoals} – ${match.result.awayGoals}` : 'vs'}</span><span className="break-words text-right font-semibold text-pitch-950">{match.awayTeam.name}</span></div><p className="mt-3 text-xs text-slate-400">{match.venue || 'Venue TBA'} · {match.matchDate ? shortDateLabel(match.matchDate) : 'Date TBA'}</p></div>)}</div>}
+          {friendlyMatches.length === 0 ? <p className="mt-4 rounded-xl bg-slate-50 p-5 text-sm text-slate-500">No friendly matches have been published yet.</p> : <div className="mt-4 grid gap-3 sm:grid-cols-2">{friendlyMatches.map((match) => <div className="rounded-xl bg-slate-50 p-4" key={match.id}><div className="flex items-center justify-between gap-2"><p className="text-[11px] font-bold uppercase tracking-[0.1em] text-coral">Friendly match</p><span className="text-xs font-semibold text-slate-400">{match.phase === 'HALF_TIME' || match.status === 'IN_PROGRESS' ? matchClockLabel(match, clockNow) : match.result ? 'Full time' : match.kickOffTime || 'Time TBA'}</span></div><div className="mt-3 grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 text-sm"><span className="break-words font-semibold text-pitch-950">{match.homeTeam.name}</span><span className="rounded-md bg-white px-2 py-1 font-extrabold text-pitch-950">{match.result ? `${match.result.homeGoals} – ${match.result.awayGoals}` : 'vs'}</span><span className="break-words text-right font-semibold text-pitch-950">{match.awayTeam.name}</span></div><p className="mt-3 text-xs text-slate-400">{match.venue || 'Venue TBA'} · {match.matchDate ? shortDateLabel(match.matchDate) : 'Date TBA'}</p></div>)}</div>}
           {liveFriendlyMatches.length > 0 && <p className="mt-4 rounded-xl bg-coral/10 p-3 text-sm font-semibold text-pitch-900">{liveFriendlyMatches.length} friendly {liveFriendlyMatches.length === 1 ? 'match is' : 'matches are'} live now. Follow the detailed score in the live centre.</p>}
         </section> : <>
         <section className="mt-5 grid gap-5" id="tables">
