@@ -15,7 +15,7 @@ export class MatchEventsService {
     return this.prisma.matchEvent.findMany({
       where: { fixtureId },
       include: { team: true, player: true, relatedPlayer: true, createdBy: { select: { fullName: true, username: true } } },
-      orderBy: [{ minute: 'asc' }, { createdAt: 'asc' }]
+      orderBy: [{ period: 'asc' }, { minute: 'asc' }, { addedTime: 'asc' }, { createdAt: 'asc' }]
     });
   }
 
@@ -42,7 +42,7 @@ export class MatchEventsService {
         include: { team: true, player: true, relatedPlayer: true }
       });
       await this.updateScore(transaction, fixtureId, fixture.homeTeamId, fixture.awayTeamId);
-      await this.applyStatsDelta(transaction, event, 1);
+      await this.rebuildLiveStats(transaction, fixtureId);
       await transaction.auditLog.create({
         data: {
           userId,
@@ -68,7 +68,6 @@ export class MatchEventsService {
     this.validateEvent(existing.fixture, dto, eventId, existing.period);
 
     return this.prisma.$transaction(async (transaction) => {
-      await this.applyStatsDelta(transaction, existing, -1);
       const updated = await transaction.matchEvent.update({
         where: { id: eventId },
         data: {
@@ -82,8 +81,8 @@ export class MatchEventsService {
         },
         include: { team: true, player: true, relatedPlayer: true }
       });
-      await this.applyStatsDelta(transaction, updated, 1);
       await this.updateScore(transaction, existing.fixtureId, existing.fixture.homeTeamId, existing.fixture.awayTeamId);
+      await this.rebuildLiveStats(transaction, existing.fixtureId);
       await transaction.auditLog.create({
         data: {
           userId,
@@ -107,7 +106,7 @@ export class MatchEventsService {
     return this.prisma.$transaction(async (transaction) => {
       await transaction.matchEvent.delete({ where: { id: eventId } });
       await this.updateScore(transaction, event.fixtureId, event.fixture.homeTeamId, event.fixture.awayTeamId);
-      await this.applyStatsDelta(transaction, event, -1);
+      await this.rebuildLiveStats(transaction, event.fixtureId);
       await transaction.auditLog.create({
         data: {
           userId,
@@ -132,25 +131,62 @@ export class MatchEventsService {
     });
   }
 
-  private async applyStatsDelta(transaction: Prisma.TransactionClient, event: { fixtureId: string; playerId: string | null; relatedPlayerId: string | null; type: MatchEventType; teamId: string }, direction: number): Promise<void> {
-    if (!event.playerId) return;
-    const primary = await transaction.playerMatchStat.findUnique({ where: { fixtureId_playerId: { fixtureId: event.fixtureId, playerId: event.playerId } } });
-    const goals = scoringEvents.includes(event.type) ? direction : 0;
-    const saves = event.type === 'GOALKEEPER_SAVE' ? direction : 0;
-    const yellowCards = event.type === 'YELLOW_CARD' ? direction : 0;
-    const redCards = event.type === 'RED_CARD' ? direction : 0;
-    const appeared = event.type === 'SUBSTITUTION' ? true : undefined;
-    if (primary) {
-      await transaction.playerMatchStat.update({ where: { id: primary.id }, data: { appeared: appeared ?? primary.appeared, goals: Math.max(0, primary.goals + goals), saves: Math.max(0, primary.saves + saves), yellowCards: Math.max(0, primary.yellowCards + yellowCards), redCards: Math.max(0, primary.redCards + redCards) } });
-      } else if (direction > 0) {
-        await transaction.playerMatchStat.create({ data: { fixtureId: event.fixtureId, playerId: event.playerId, teamId: event.teamId, appeared: true, goals: Math.max(0, goals), saves: Math.max(0, saves), yellowCards: Math.max(0, yellowCards), redCards: Math.max(0, redCards) } });
-    }
-    if (event.type === 'GOAL' && event.relatedPlayerId) {
-      const assist = await transaction.playerMatchStat.findUnique({ where: { fixtureId_playerId: { fixtureId: event.fixtureId, playerId: event.relatedPlayerId } } });
-      if (assist) {
-        await transaction.playerMatchStat.update({ where: { id: assist.id }, data: { assists: Math.max(0, assist.assists + direction) } });
-      } else if (direction > 0) {
-        await transaction.playerMatchStat.create({ data: { fixtureId: event.fixtureId, playerId: event.relatedPlayerId, teamId: event.teamId, appeared: true, assists: 1 } });
+  private async rebuildLiveStats(transaction: Prisma.TransactionClient, fixtureId: string): Promise<void> {
+    const [lineups, events, existingStats] = await Promise.all([
+      transaction.matchLineup.findMany({ where: { fixtureId }, select: { playerId: true, teamId: true, role: true } }),
+      transaction.matchEvent.findMany({ where: { fixtureId }, select: { teamId: true, playerId: true, relatedPlayerId: true, type: true } }),
+      transaction.playerMatchStat.findMany({ where: { fixtureId }, select: { id: true, playerId: true, teamId: true, appeared: true } })
+    ]);
+    type DerivedStats = { teamId: string; appeared: boolean; goals: number; assists: number; yellowCards: number; redCards: number; saves: number };
+    const derived = new Map<string, DerivedStats>();
+    const lineupByPlayer = new Map(lineups.map((lineup) => [lineup.playerId, lineup]));
+    const ensurePlayer = (playerId: string, teamId: string): DerivedStats => {
+      const current = derived.get(playerId);
+      if (current) return current;
+      const lineup = lineupByPlayer.get(playerId);
+      const next: DerivedStats = { teamId: lineup?.teamId ?? teamId, appeared: lineup?.role === 'STARTER', goals: 0, assists: 0, yellowCards: 0, redCards: 0, saves: 0 };
+      derived.set(playerId, next);
+      return next;
+    };
+
+    lineups.forEach((lineup) => ensurePlayer(lineup.playerId, lineup.teamId));
+    events.forEach((event) => {
+      if (event.playerId) {
+        const player = ensurePlayer(event.playerId, event.teamId);
+        player.appeared = true;
+        if (scoringEvents.includes(event.type)) player.goals += 1;
+        if (event.type === 'GOALKEEPER_SAVE') player.saves += 1;
+        if (event.type === 'YELLOW_CARD') player.yellowCards += 1;
+        if (event.type === 'RED_CARD') player.redCards += 1;
+      }
+      if (event.type === 'GOAL' && event.relatedPlayerId) {
+        const assister = ensurePlayer(event.relatedPlayerId, event.teamId);
+        assister.appeared = true;
+        assister.assists += 1;
+      }
+    });
+    existingStats.forEach((stat) => {
+      if (!derived.has(stat.playerId)) {
+        derived.set(stat.playerId, { teamId: stat.teamId, appeared: stat.appeared, goals: 0, assists: 0, yellowCards: 0, redCards: 0, saves: 0 });
+      }
+    });
+
+    const existingByPlayer = new Map(existingStats.map((stat) => [stat.playerId, stat]));
+    for (const [playerId, stats] of derived) {
+      const existing = existingByPlayer.get(playerId);
+      const data = {
+        teamId: stats.teamId,
+        appeared: stats.appeared,
+        goals: stats.goals,
+        assists: stats.assists,
+        yellowCards: stats.yellowCards,
+        redCards: stats.redCards,
+        saves: stats.saves
+      };
+      if (existing) {
+        await transaction.playerMatchStat.update({ where: { id: existing.id }, data });
+      } else {
+        await transaction.playerMatchStat.create({ data: { fixtureId, playerId, ...data } });
       }
     }
   }
@@ -176,7 +212,7 @@ export class MatchEventsService {
   }
 
   private validateEvent(
-    fixture: { homeTeamId: string; awayTeamId: string; lineups: Array<{ teamId: string; playerId: string; role: string; isGoalkeeper: boolean }>; events: Array<{ id: string; teamId: string; playerId: string | null; relatedPlayerId: string | null; period: MatchPeriod; type: MatchEventType; minute: number; createdAt: Date }> },
+    fixture: { homeTeamId: string; awayTeamId: string; lineups: Array<{ teamId: string; playerId: string; role: string; isGoalkeeper: boolean }>; events: Array<{ id: string; teamId: string; playerId: string | null; relatedPlayerId: string | null; period: MatchPeriod; type: MatchEventType; minute: number; addedTime: number | null; createdAt: Date }> },
     dto: CreateMatchEventDto,
     ignoredEventId?: string,
     period: MatchPeriod = MatchPeriod.FIRST_HALF
@@ -213,7 +249,7 @@ export class MatchEventsService {
     }
     const activePlayers = new Set(fixture.lineups.filter((lineup) => lineup.teamId === dto.teamId && lineup.role === 'STARTER').map((lineup) => lineup.playerId));
     fixture.events
-      .filter((event) => event.id !== ignoredEventId && event.teamId === dto.teamId && this.eventIsBeforeOrAt(event, period, dto.minute))
+      .filter((event) => event.id !== ignoredEventId && event.teamId === dto.teamId && this.eventIsBeforeOrAt(event, period, dto.minute, dto.addedTime))
       .sort((left, right) => this.eventOrder(left) - this.eventOrder(right))
       .forEach((event) => {
         if (event.type === 'SUBSTITUTION' && event.playerId && event.relatedPlayerId) {
@@ -224,7 +260,7 @@ export class MatchEventsService {
     if (dto.type === 'SUBSTITUTION') {
       const substitutedOutPlayers = new Set(
         fixture.events
-          .filter((event) => event.id !== ignoredEventId && event.teamId === dto.teamId && event.type === 'SUBSTITUTION' && this.eventIsBeforeOrAt(event, period, dto.minute))
+          .filter((event) => event.id !== ignoredEventId && event.teamId === dto.teamId && event.type === 'SUBSTITUTION' && this.eventIsBeforeOrAt(event, period, dto.minute, dto.addedTime))
           .sort((left, right) => this.eventOrder(left) - this.eventOrder(right))
           .flatMap((event) => event.relatedPlayerId ? [event.relatedPlayerId] : [])
       );
@@ -254,13 +290,14 @@ export class MatchEventsService {
     throw new ConflictException('Live events cannot be recorded during half-time or after full-time');
   }
 
-  private eventIsBeforeOrAt(event: { period: MatchPeriod; minute: number }, period: MatchPeriod, minute: number): boolean {
-    if (period === MatchPeriod.FIRST_HALF) return event.period === MatchPeriod.FIRST_HALF && event.minute <= minute;
-    return event.period === MatchPeriod.FIRST_HALF || event.period === MatchPeriod.SECOND_HALF && event.minute <= minute;
+  private eventIsBeforeOrAt(event: { period: MatchPeriod; minute: number; addedTime: number | null }, period: MatchPeriod, minute: number, addedTime?: number): boolean {
+    if (event.period !== period && !(period === MatchPeriod.SECOND_HALF && event.period === MatchPeriod.FIRST_HALF)) return false;
+    if (event.period === MatchPeriod.FIRST_HALF && period === MatchPeriod.SECOND_HALF) return true;
+    return event.minute < minute || (event.minute === minute && (event.addedTime ?? 0) <= (addedTime ?? 0));
   }
 
-  private eventOrder(event: { period: MatchPeriod; minute: number; createdAt: Date }): number {
-    return (event.period === MatchPeriod.SECOND_HALF ? 1_000_000_000_000_000 : 0) + event.minute * 1_000_000_000_000 + event.createdAt.getTime();
+  private eventOrder(event: { period: MatchPeriod; minute: number; addedTime: number | null; createdAt: Date }): number {
+    return (event.period === MatchPeriod.SECOND_HALF ? 1_000_000_000_000_000 : 0) + event.minute * 1_000_000_000_000 + (event.addedTime ?? 0) * 1_000_000_000 + event.createdAt.getTime();
   }
 
   private eventSnapshot(event: { id: string; fixtureId: string; teamId: string; playerId: string | null; relatedPlayerId: string | null; period: MatchPeriod; type: MatchEventType; minute: number; addedTime: number | null; notes: string | null }): Prisma.InputJsonObject {

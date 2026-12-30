@@ -131,7 +131,7 @@ export class FixturesService {
             relatedPlayer: true,
             createdBy: { select: { id: true, fullName: true, username: true } }
           },
-          orderBy: [{ minute: 'asc' }, { createdAt: 'asc' }]
+          orderBy: [{ period: 'asc' }, { minute: 'asc' }, { addedTime: 'asc' }, { createdAt: 'asc' }]
         }
       }
     });
@@ -254,6 +254,15 @@ export class FixturesService {
       if (!fixture.result) {
         await transaction.matchResult.create({ data: { fixtureId, homeGoals: 0, awayGoals: 0 } });
       }
+      await transaction.playerMatchStat.createMany({
+        data: fixture.lineups.map((lineup) => ({
+          fixtureId,
+          playerId: lineup.playerId,
+          teamId: lineup.teamId,
+          appeared: lineup.role === LineupRole.STARTER
+        })),
+        skipDuplicates: true
+      });
       await transaction.auditLog.create({
         data: {
           userId,

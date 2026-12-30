@@ -192,8 +192,8 @@ export default function ResultsPage() {
       await apiRequest<MatchResult>(`/results/${fixture.result.id}/submit`, { method: 'POST' }, token);
       setMessage(`${matchLabel(fixture.matchNumber)} submitted for approval.`);
       await refresh();
-    } catch {
-      setError('The result must be complete before it can be submitted.');
+    } catch (error) {
+      setError(error instanceof Error ? error.message : 'The result could not be submitted.');
     } finally {
       setBusyId('');
     }

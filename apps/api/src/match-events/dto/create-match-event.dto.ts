@@ -18,7 +18,7 @@ export class CreateMatchEventDto {
 
   @IsInt()
   @Min(1)
-  @Max(130)
+  @Max(25)
   minute!: number;
 
   @IsOptional()

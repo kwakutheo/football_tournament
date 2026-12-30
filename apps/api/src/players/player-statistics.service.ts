@@ -14,6 +14,7 @@ export class PlayerStatisticsService {
     if (!result) {
       throw new NotFoundException('Result not found');
     }
+    await this.ensureLineupStats(result.fixtureId);
     return this.prisma.playerMatchStat.findMany({
       where: { fixture: { result: { id: resultId } } },
       include: { player: true, team: true },
@@ -36,6 +37,9 @@ export class PlayerStatisticsService {
     if (!['NOT_SUBMITTED', 'REJECTED'].includes(result.status)) {
       throw new ConflictException('Player statistics can only be saved for a new or rejected result');
     }
+    if (result.fixture.phase !== 'FULL_TIME') {
+      throw new ConflictException('Player statistics can only be saved after the match reaches full-time');
+    }
     const prepared = await this.prepareEntries(result, dto);
     await this.replaceStats(result, prepared.entries, dto.motmPlayerId, userId, 'SAVED');
     return this.getForResult(resultId);
@@ -56,6 +60,7 @@ export class PlayerStatisticsService {
       throw new BadRequestException('Home goals and away goals are required before player statistics can be submitted');
     }
     const result = await this.loadResult(resultId);
+    await this.ensureLineupStats(result.fixtureId);
     const stats = await this.prisma.playerMatchStat.findMany({ where: { fixtureId: result.fixtureId } });
     const motm = await this.prisma.motmAward.findUnique({ where: { fixtureId: result.fixtureId } });
     if (stats.length === 0 || !motm) {
@@ -89,6 +94,20 @@ export class PlayerStatisticsService {
         newData: { status: 'CONFIRMED', playerId: motm.playerId },
         performedById: userId
       }
+    });
+  }
+
+  private async ensureLineupStats(fixtureId: string): Promise<void> {
+    const lineups = await this.prisma.matchLineup.findMany({ where: { fixtureId }, select: { playerId: true, teamId: true, role: true } });
+    if (lineups.length === 0) return;
+    await this.prisma.playerMatchStat.createMany({
+      data: lineups.map((lineup) => ({
+        fixtureId,
+        playerId: lineup.playerId,
+        teamId: lineup.teamId,
+        appeared: lineup.role === 'STARTER'
+      })),
+      skipDuplicates: true
     });
   }
 
@@ -225,26 +244,26 @@ export class PlayerStatisticsService {
     if (new Set(playerIds).size !== playerIds.length) {
       throw new BadRequestException('Each player can appear only once in a match-statistics submission');
     }
-    const registrations = await this.prisma.playerRegistration.findMany({
-      where: {
-        competitionId: result.fixture.competitionId,
-        status: 'ACTIVE',
-        playerId: { in: playerIds }
-      },
-      include: { team: true }
+    const lineups = await this.prisma.matchLineup.findMany({
+      where: { fixtureId: result.fixtureId },
+      select: { playerId: true, teamId: true }
     });
-    const teamIds = new Set([result.fixture.homeTeamId, result.fixture.awayTeamId]);
-    const registrationByPlayer = new Map(
-      registrations.filter((registration) => teamIds.has(registration.teamId)).map((registration) => [registration.playerId, registration])
-    );
-    if (registrationByPlayer.size !== playerIds.length) {
-      throw new BadRequestException('Every recorded player must be actively registered to one of the participating teams');
+    if (lineups.length === 0) {
+      throw new BadRequestException('Save the match-day lineup before recording player statistics');
+    }
+    const lineupByPlayer = new Map(lineups.map((lineup) => [lineup.playerId, lineup]));
+    if (playerIds.length !== lineups.length || lineups.some((lineup) => !playerIds.includes(lineup.playerId))) {
+      throw new BadRequestException('Submit player statistics for every player saved on the match-day lineup');
     }
     const entries = dto.entries.map((entry) => {
       if (!entry.appeared && (entry.minutesPlayed > 0 || entry.goals > 0 || entry.assists > 0 || entry.saves > 0 || entry.goalsConceded > 0 || entry.cleanSheet)) {
         throw new BadRequestException('A player who did not appear cannot have appearance statistics');
       }
-      return { ...entry, teamId: registrationByPlayer.get(entry.playerId)!.teamId };
+      const lineup = lineupByPlayer.get(entry.playerId);
+      if (!lineup) {
+        throw new BadRequestException('Every recorded player must be part of the saved match-day lineup');
+      }
+      return { ...entry, teamId: lineup.teamId };
     });
     const motmEntry = entries.find((entry) => entry.playerId === dto.motmPlayerId);
     if (!motmEntry?.appeared) {

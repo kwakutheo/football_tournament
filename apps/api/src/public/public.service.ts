@@ -229,7 +229,7 @@ export class PublicService {
             player: { select: { id: true, fullName: true } },
             relatedPlayer: { select: { id: true, fullName: true } }
           },
-          orderBy: [{ minute: 'asc' }, { createdAt: 'asc' }]
+          orderBy: [{ period: 'asc' }, { minute: 'asc' }, { addedTime: 'asc' }, { createdAt: 'asc' }]
         }
       },
       orderBy: [{ matchDate: 'asc' }, { matchNumber: 'asc' }]

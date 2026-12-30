@@ -9,9 +9,8 @@ type ResultStatus = 'NOT_SUBMITTED' | 'SUBMITTED' | 'APPROVED' | 'REJECTED';
 
 interface Player { id: string; fullName: string; }
 interface Team { id: string; name: string; suburbName: string; }
-interface Registration { status: 'ACTIVE' | 'INACTIVE'; player: Player; team: Team; }
 interface MatchResult { id: string; homeGoals: number | null; awayGoals: number | null; status: ResultStatus; }
-interface Fixture { id: string; matchNumber: number; homeTeam: Team; awayTeam: Team; result: MatchResult | null; }
+interface Fixture { id: string; matchNumber: number; phase: string; homeTeam: Team; awayTeam: Team; result: MatchResult | null; }
 interface Competition { id: string; code: 'JUNIOR' | 'SENIOR'; name: string; fixtures: Fixture[]; }
 interface Tournament { id: string; competitions: Competition[]; }
 interface StatEntry {
@@ -30,10 +29,6 @@ interface StatEntry {
 }
 interface StatsResponse { stats: StatEntry[]; motm: { playerId: string } | null; }
 interface MatchRecord { fixture: Fixture; entries: StatEntry[]; motmPlayerId: string; reason: string; }
-
-function emptyEntry(player: Player, teamId: string): StatEntry {
-  return { playerId: player.id, player, teamId, appeared: false, minutesPlayed: 0, goals: 0, assists: 0, yellowCards: 0, redCards: 0, saves: 0, goalsConceded: 0, cleanSheet: false };
-}
 
 export default function MatchStatisticsPage() {
   const [tournament, setTournament] = useState<Tournament | null>(null);
@@ -54,14 +49,10 @@ export default function MatchStatisticsPage() {
       const detail = await apiRequest<Tournament>(`/tournaments/${selectedTournamentId}`, undefined, token);
       const nextRecords: Record<string, MatchRecord> = {};
       for (const competition of detail.competitions) {
-        const roster = await apiRequest<Registration[]>(`/competitions/${competition.id}/players`, undefined, token);
         for (const fixture of competition.fixtures ?? []) {
           if (!fixture.result) continue;
           const saved = await apiRequest<StatsResponse>(`/results/${fixture.result.id}/player-stats`, undefined, token);
-          const activePlayers = roster.filter((registration) => registration.status === 'ACTIVE' && [fixture.homeTeam.id, fixture.awayTeam.id].includes(registration.team.id));
-          const savedByPlayer = new Map(saved.stats.map((entry) => [entry.playerId, entry]));
-          const entries = activePlayers.map((registration) => savedByPlayer.get(registration.player.id) ?? emptyEntry(registration.player, registration.team.id));
-          nextRecords[fixture.result.id] = { fixture, entries, motmPlayerId: saved.motm?.playerId ?? '', reason: '' };
+          nextRecords[fixture.result.id] = { fixture, entries: saved.stats, motmPlayerId: saved.motm?.playerId ?? '', reason: '' };
         }
       }
       setTournament(detail);
@@ -124,7 +115,7 @@ export default function MatchStatisticsPage() {
         <Link className="inline-flex items-center gap-2 text-sm font-semibold text-pitch-700" href="/admin/results"><ArrowLeft size={16} />Back to match results</Link>
         <p className="mt-6 text-sm font-semibold text-coral">Phase 6 · Match statistics</p>
         <h2 className="mt-2 text-3xl font-bold tracking-tight text-pitch-950">Record every participant and MOTM.</h2>
-        <p className="mt-3 max-w-3xl text-sm leading-6 text-slate-500">Player goals must reconcile with the full-time result. MOTM is confirmed only when the result is approved.</p>
+        <p className="mt-3 max-w-3xl text-sm leading-6 text-slate-500">Saved lineup players are prefilled as participants, and live events update their goals, assists, cards, and saves. Review minutes, then select MOTM before saving.</p>
       </section>
       {message && <p className="rounded-xl bg-emerald-50 px-4 py-3 text-sm font-medium text-emerald-700">{message}</p>}
       {error && <p className="rounded-xl bg-red-50 px-4 py-3 text-sm font-medium text-red-700">{error}</p>}
@@ -136,12 +127,13 @@ export default function MatchStatisticsPage() {
               const result = fixture.result!;
               const record = records[result.id];
               if (!record) return null;
-              const editable = result.status !== 'SUBMITTED';
+              const editable = fixture.phase === 'FULL_TIME' && result.status !== 'SUBMITTED';
               const numberFields: Array<keyof Pick<StatEntry, 'minutesPlayed' | 'goals' | 'assists' | 'yellowCards' | 'redCards' | 'saves' | 'goalsConceded'>> = ['minutesPlayed', 'goals', 'assists', 'yellowCards', 'redCards', 'saves', 'goalsConceded'];
               return (
                 <div className="rounded-2xl border border-slate-200 p-5" key={fixture.id}>
                   <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-start"><div><div className="flex flex-wrap items-center gap-2"><span className="rounded-full bg-pitch-50 px-3 py-1 text-xs font-bold uppercase tracking-[0.12em] text-pitch-700">Match {fixture.matchNumber}</span><span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-bold text-slate-500">{result.status.replaceAll('_', ' ')}</span></div><p className="mt-4 text-sm font-bold text-pitch-950">{fixture.homeTeam.name} <span className="px-2 text-slate-300">vs</span> {fixture.awayTeam.name}</p><p className="mt-1 text-3xl font-bold text-pitch-950">{result.homeGoals} <span className="px-2 text-slate-300">—</span> {result.awayGoals}</p></div><Trophy className="text-coral" size={20} /></div>
                   {result.status === 'SUBMITTED' && <p className="mt-4 rounded-xl bg-amber-50 px-4 py-3 text-sm text-amber-800">This result is awaiting approval; player statistics cannot be changed until review is complete.</p>}
+                  {fixture.phase !== 'FULL_TIME' && <p className="mt-4 rounded-xl bg-blue-50 px-4 py-3 text-sm text-blue-700">Player statistics unlock after the match is marked full-time. Live events remain the source for in-match updates.</p>}
                   <div className="mt-5 space-y-3 lg:hidden">
                     {record.entries.map((entry) => (
                       <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5" key={entry.playerId}>

@@ -7,6 +7,7 @@ import { apiRequest, getPreferredTournamentId, getStoredAuthToken, getStoredAuth
 
 type LineupRole = 'STARTER' | 'SUBSTITUTE';
 type EventType = 'GOAL' | 'PENALTY_SCORED' | 'PENALTY_MISSED' | 'GOALKEEPER_SAVE' | 'SUBSTITUTION' | 'YELLOW_CARD' | 'RED_CARD' | 'INJURY';
+const MATCH_HALF_MINUTES = 25;
 
 interface Team { id: string; name: string; suburbName: string; }
 interface Fixture { id: string; competitionId: string; matchNumber: number; status: string; phase: string; homeTeam: Team; awayTeam: Team; result: { homeGoals: number | null; awayGoals: number | null; status: string } | null; }
@@ -43,6 +44,10 @@ function eventTimeLabel(event: Event): string {
   return `${event.minute}${event.addedTime ? `+${event.addedTime}` : ''}' (${event.period === 'FIRST_HALF' ? '1H' : '2H'})`;
 }
 
+function eventSortValue(event: Pick<Event, 'period' | 'minute' | 'addedTime' | 'createdAt'>): number {
+  return (event.period === 'SECOND_HALF' ? 1_000_000_000_000_000 : 0) + event.minute * 1_000_000_000_000 + (event.addedTime ?? 0) * 1_000_000_000 + new Date(event.createdAt).getTime();
+}
+
 export default function LiveMatchdayPage() {
   const [tournament, setTournament] = useState<Tournament | null>(null);
   const [selectedFixtureId, setSelectedFixtureId] = useState('');
@@ -66,7 +71,7 @@ export default function LiveMatchdayPage() {
     const activePlayers = new Set(Object.values(lineupDraft).filter((entry) => entry.teamId === teamId && entry.role === 'STARTER').map((entry) => entry.playerId));
     matchday?.events
       .filter((event) => event.team.id === teamId && event.type === 'SUBSTITUTION')
-      .sort((left, right) => left.minute - right.minute || new Date(left.createdAt).getTime() - new Date(right.createdAt).getTime())
+      .sort((left, right) => eventSortValue(left) - eventSortValue(right))
       .forEach((event) => {
         if (event.relatedPlayer) activePlayers.delete(event.relatedPlayer.id);
         if (event.player) activePlayers.add(event.player.id);
@@ -351,7 +356,7 @@ export default function LiveMatchdayPage() {
             <div className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
               <select className="min-h-[44px] rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm" value={eventDraft.type} onChange={(event) => setEventDraft({ ...eventDraft, type: event.target.value as EventType, playerId: '', relatedPlayerId: '' })}>{eventTypes.map((type) => <option key={type.value} value={type.value}>{type.label}</option>)}</select>
               <select className="min-h-[44px] rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm" value={eventDraft.teamId} onChange={(event) => setEventDraft({ ...eventDraft, teamId: event.target.value, playerId: '', relatedPlayerId: '' })}><option value="">Select team</option><option value={matchday.homeTeam.id}>{matchday.homeTeam.name}</option><option value={matchday.awayTeam.id}>{matchday.awayTeam.name}</option></select>
-              <input className="min-h-[44px] rounded-xl border border-slate-200 px-3 py-2.5 text-sm" min="1" max="130" placeholder="Match minute" required type="number" value={eventDraft.minute} onChange={(event) => setEventDraft({ ...eventDraft, minute: event.target.value })} />
+              <input className="min-h-[44px] rounded-xl border border-slate-200 px-3 py-2.5 text-sm" min="1" max={MATCH_HALF_MINUTES} placeholder="Half minute (1–25)" required type="number" value={eventDraft.minute} onChange={(event) => setEventDraft({ ...eventDraft, minute: event.target.value })} />
               <input className="min-h-[44px] rounded-xl border border-slate-200 px-3 py-2.5 text-sm" min="1" max="30" placeholder="Stoppage time (optional)" type="number" value={eventDraft.addedTime} onChange={(event) => setEventDraft({ ...eventDraft, addedTime: event.target.value })} />
               <select className="min-h-[44px] rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm" value={eventDraft.playerId} onChange={(event) => setEventDraft({ ...eventDraft, playerId: event.target.value })}><option value="">{eventDraft.type === 'SUBSTITUTION' && eventDraft.teamId && eventPlayers.length === 0 ? 'No substitutes saved' : 'Select player'}</option>{eventPlayers.map((registration) => <option key={registration.player.id} value={registration.player.id}>{registration.player.fullName}</option>)}</select>
               {(eventDraft.type === 'SUBSTITUTION' || eventDraft.type === 'GOAL') && <select className="min-h-[44px] rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm" value={eventDraft.relatedPlayerId} onChange={(event) => setEventDraft({ ...eventDraft, relatedPlayerId: event.target.value })}><option value="">{eventDraft.type === 'GOAL' ? 'Assist (optional)' : 'Player leaving'}</option>{selectedTeamPlayers.filter((registration) => registration.player.id !== eventDraft.playerId && (eventDraft.type !== 'SUBSTITUTION' || activePlayerIds(eventDraft.teamId).has(registration.player.id))).map((registration) => <option key={registration.player.id} value={registration.player.id}>{registration.player.fullName}</option>)}</select>}

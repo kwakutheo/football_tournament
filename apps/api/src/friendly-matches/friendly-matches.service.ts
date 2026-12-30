@@ -9,7 +9,7 @@ const friendlyMatchInclude = {
   result: true,
   events: {
     include: { createdBy: { select: { id: true, fullName: true, username: true } } },
-    orderBy: [{ period: 'asc' }, { minute: 'asc' }, { createdAt: 'asc' }]
+    orderBy: [{ period: 'asc' }, { minute: 'asc' }, { addedTime: 'asc' }, { createdAt: 'asc' }]
   }
 } satisfies Prisma.FriendlyMatchInclude;
 
@@ -22,7 +22,7 @@ export class FriendlyMatchesService {
       include: {
         result: true,
         events: {
-          orderBy: [{ period: 'asc' }, { minute: 'asc' }, { createdAt: 'asc' }]
+          orderBy: [{ period: 'asc' }, { minute: 'asc' }, { addedTime: 'asc' }, { createdAt: 'asc' }]
         }
       },
       orderBy: [{ matchDate: 'asc' }, { createdAt: 'desc' }]
@@ -217,7 +217,7 @@ export class FriendlyMatchesService {
   async publicMatches() {
     return this.prisma.friendlyMatch.findMany({
       where: { isPublished: true },
-      include: { result: true, events: true },
+      include: { result: true, events: { orderBy: [{ period: 'asc' }, { minute: 'asc' }, { addedTime: 'asc' }, { createdAt: 'asc' }] } },
       orderBy: [{ matchDate: 'asc' }, { createdAt: 'desc' }]
     });
   }
@@ -225,7 +225,7 @@ export class FriendlyMatchesService {
   async publicLiveMatches() {
     return this.prisma.friendlyMatch.findMany({
       where: { isPublished: true, status: FixtureStatus.IN_PROGRESS },
-      include: { result: true, events: true },
+      include: { result: true, events: { orderBy: [{ period: 'asc' }, { minute: 'asc' }, { addedTime: 'asc' }, { createdAt: 'asc' }] } },
       orderBy: [{ matchDate: 'asc' }, { createdAt: 'asc' }]
     });
   }
