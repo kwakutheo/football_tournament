@@ -30,6 +30,10 @@ interface StatEntry {
 interface StatsResponse { stats: StatEntry[]; motm: { playerId: string } | null; }
 interface MatchRecord { fixture: Fixture; entries: StatEntry[]; motmPlayerId: string; reason: string; }
 
+function requestErrorMessage(error: unknown, fallback: string): string {
+  return error instanceof Error && error.message.trim() ? error.message : fallback;
+}
+
 export default function MatchStatisticsPage() {
   const [tournament, setTournament] = useState<Tournament | null>(null);
   const [records, setRecords] = useState<Record<string, MatchRecord>>({});
@@ -90,7 +94,21 @@ export default function MatchStatisticsPage() {
     setMessage('');
     setError('');
     try {
-      const payload = { entries: record.entries.map(({ player, ...entry }) => entry), motmPlayerId: record.motmPlayerId };
+      const payload = {
+        entries: record.entries.map((entry) => ({
+          playerId: entry.playerId,
+          appeared: entry.appeared,
+          minutesPlayed: entry.minutesPlayed,
+          goals: entry.goals,
+          assists: entry.assists,
+          yellowCards: entry.yellowCards,
+          redCards: entry.redCards,
+          saves: entry.saves,
+          goalsConceded: entry.goalsConceded,
+          cleanSheet: entry.cleanSheet
+        })),
+        motmPlayerId: record.motmPlayerId
+      };
       if (result.status === 'APPROVED') {
         await apiRequest(`/results/${result.id}/player-stats/correct`, { method: 'POST', body: JSON.stringify({ ...payload, reason: record.reason }) }, token);
         setMessage('Approved player statistics corrected with an audit trail.');
@@ -99,8 +117,8 @@ export default function MatchStatisticsPage() {
         setMessage('Player statistics and MOTM selection saved.');
       }
       await refresh();
-    } catch {
-      setError('Statistics could not be saved. Mark participants, select MOTM, and ensure player goals match the full-time score.');
+    } catch (error) {
+      setError(requestErrorMessage(error, 'Statistics could not be saved. Mark participants, select MOTM, and ensure player goals match the full-time score.'));
     } finally {
       setBusyId('');
     }

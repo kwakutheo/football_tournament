@@ -91,6 +91,10 @@ function initialDraft(result: MatchResult | null): ResultDraft {
   };
 }
 
+function requestErrorMessage(error: unknown, fallback: string): string {
+  return error instanceof Error && error.message.trim() ? error.message : fallback;
+}
+
 export default function ResultsPage() {
   const [tournament, setTournament] = useState<Tournament | null>(null);
   const [drafts, setDrafts] = useState<Record<string, ResultDraft>>({});
@@ -160,6 +164,17 @@ export default function ResultsPage() {
     return Boolean(draft?.homeGoals !== '' && draft?.awayGoals !== '' && draft?.referee.trim());
   }
 
+  function resultIsSaved(fixture: Fixture): boolean {
+    const result = fixture.result;
+    const draft = drafts[fixture.id];
+    if (!result || !draft || !draftIsComplete(fixture.id)) return false;
+    return Number(draft.homeGoals) === result.homeGoals &&
+      Number(draft.awayGoals) === result.awayGoals &&
+      draft.referee.trim() === (result.referee ?? '') &&
+      draft.assistantReferees.trim() === (result.assistantReferees ?? '') &&
+      draft.remarks.trim() === (result.remarks ?? '');
+  }
+
   async function saveResult(fixture: Fixture): Promise<void> {
     const token = getStoredAuthToken();
     if (!token || !draftIsComplete(fixture.id)) return;
@@ -175,8 +190,8 @@ export default function ResultsPage() {
       }
       setMessage(`${matchLabel(fixture.matchNumber)} result saved as a draft.`);
       await refresh();
-    } catch {
-      setError('The result could not be saved. Goals must be non-negative whole numbers.');
+    } catch (error) {
+      setError(requestErrorMessage(error, 'The result could not be saved. Goals must be non-negative whole numbers.'));
     } finally {
       setBusyId('');
     }
@@ -209,8 +224,8 @@ export default function ResultsPage() {
       await apiRequest<MatchResult>(`/results/${fixture.result.id}/approve`, { method: 'POST' }, token);
       setMessage(`${matchLabel(fixture.matchNumber)} approved as an official result.`);
       await refresh();
-    } catch {
-      setError('Only submitted results can be approved, and administrator access is required.');
+    } catch (error) {
+      setError(requestErrorMessage(error, 'Only submitted results can be approved, and administrator access is required.'));
     } finally {
       setBusyId('');
     }
@@ -227,8 +242,8 @@ export default function ResultsPage() {
       await apiRequest<MatchResult>(`/results/${fixture.result.id}/reject`, { method: 'POST', body: JSON.stringify({ reason }) }, token);
       setMessage(`${matchLabel(fixture.matchNumber)} was returned for correction.`);
       await refresh();
-    } catch {
-      setError('A rejection reason is required and administrator access is required.');
+    } catch (error) {
+      setError(requestErrorMessage(error, 'A rejection reason is required and administrator access is required.'));
     } finally {
       setBusyId('');
     }
@@ -246,8 +261,8 @@ export default function ResultsPage() {
       setCorrectionOpen((current) => ({ ...current, [fixture.id]: false }));
       setMessage(`${matchLabel(fixture.matchNumber)} was corrected and remains official.`);
       await refresh();
-    } catch {
-      setError('Corrections require complete result details, a reason, and administrator access.');
+    } catch (error) {
+      setError(requestErrorMessage(error, 'Corrections require complete result details, a reason, and administrator access.'));
     } finally {
       setBusyId('');
     }
@@ -297,6 +312,7 @@ export default function ResultsPage() {
                   const result = fixture.result;
                   const draft = drafts[fixture.id] ?? initialDraft(result);
                   const editable = fixture.phase === 'FULL_TIME' && (!result || result.status === 'NOT_SUBMITTED' || result.status === 'REJECTED');
+                  const saved = resultIsSaved(fixture);
                   const correcting = result?.status === 'APPROVED' && correctionOpen[fixture.id];
                   return (
                     <div className="rounded-2xl border border-slate-200 p-4 sm:p-5" key={fixture.id}>
@@ -313,12 +329,13 @@ export default function ResultsPage() {
                       </div>}
                       {result?.status === 'REJECTED' && <p className="mt-4 rounded-xl bg-red-50 px-4 py-3 text-xs font-medium text-red-700">This result was rejected. Review its history, correct the details, save, and submit again.</p>}
                       {fixture.phase !== 'FULL_TIME' && <p className="mt-4 rounded-xl bg-blue-50 px-4 py-3 text-xs font-medium text-blue-700">The official result form will unlock after the match is marked full-time in the live matchday console.</p>}
+                      {editable && fixture.phase === 'FULL_TIME' && <p className="mt-4 rounded-xl bg-amber-50 px-4 py-3 text-xs font-medium text-amber-800">Before submitting: save the score and referee here, then open <Link className="font-bold underline" href="/admin/match-statistics">Player statistics &amp; MOTM</Link>, mark participants, select Man of the Match, and save.</p>}
                       {result?.status === 'SUBMITTED' && <div className="mt-5 rounded-xl bg-amber-50 px-4 py-3 text-sm text-amber-800"><span className="inline-flex items-center gap-2 font-semibold"><Clock3 size={15} />Waiting for administrator approval.</span></div>}
                       {result?.status === 'APPROVED' && correcting && <div className="mt-5 border-t border-slate-100 pt-5"><label className="block text-xs font-bold uppercase tracking-[0.12em] text-slate-400">Correction reason<input className="mt-2 w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm normal-case tracking-normal text-slate-700 outline-none focus:border-pitch-500" placeholder="Explain why the official result is changing" value={correctionReasons[fixture.id] ?? ''} onChange={(event) => setCorrectionReasons((current) => ({ ...current, [fixture.id]: event.target.value }))} /></label></div>}
                       <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-4">
                           <div className="flex flex-wrap items-center gap-4"><button className="inline-flex items-center gap-2 text-xs font-semibold text-slate-500 hover:text-pitch-900" onClick={() => result && void toggleHistory(result.id)} type="button"><History size={15} />{result && historyOpen[result.id] ? 'Hide history' : 'View history'}</button><Link className="text-xs font-semibold text-pitch-700 hover:text-pitch-950" href="/admin/match-statistics">Player statistics & MOTM</Link></div>
                         <div className="flex flex-wrap gap-2">
-                          {editable && <><button className="inline-flex items-center gap-2 rounded-xl border border-slate-200 px-3 py-2.5 text-sm font-semibold text-pitch-900 disabled:opacity-50" disabled={busyId === fixture.id || !draftIsComplete(fixture.id)} onClick={() => void saveResult(fixture)} type="button"><Save size={15} />Save result</button>{result?.status !== 'SUBMITTED' && <button className="inline-flex items-center gap-2 rounded-xl bg-pitch-900 px-3 py-2.5 text-sm font-semibold text-white disabled:opacity-50" disabled={busyId === fixture.id || !result} onClick={() => void submitResult(fixture)} type="button"><Send size={15} />Submit</button>}</>}
+                          {editable && <><button className="inline-flex items-center gap-2 rounded-xl border border-slate-200 px-3 py-2.5 text-sm font-semibold text-pitch-900 disabled:opacity-50" disabled={busyId === fixture.id || !draftIsComplete(fixture.id)} onClick={() => void saveResult(fixture)} type="button"><Save size={15} />Save result</button>{result?.status !== 'SUBMITTED' && <button className="inline-flex items-center gap-2 rounded-xl bg-pitch-900 px-3 py-2.5 text-sm font-semibold text-white disabled:opacity-50" disabled={busyId === fixture.id || !saved} onClick={() => void submitResult(fixture)} title={!saved ? 'Save the result details before submitting' : undefined} type="button"><Send size={15} />Submit</button>}</>}
                           {result?.status === 'SUBMITTED' && <><button className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-emerald-700 px-3 py-2.5 text-sm font-semibold text-white disabled:opacity-50" disabled={busyId === fixture.id} onClick={() => void approveResult(fixture)} type="button"><Check size={15} />Approve</button><input className="min-h-[44px] w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm sm:w-48" placeholder="Rejection reason" value={rejectReasons[fixture.id] ?? ''} onChange={(event) => setRejectReasons((current) => ({ ...current, [fixture.id]: event.target.value }))} /><button className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-red-700 px-3 py-2.5 text-sm font-semibold text-white disabled:opacity-50" disabled={busyId === fixture.id || !rejectReasons[fixture.id]?.trim()} onClick={() => void rejectResult(fixture)} type="button"><XCircle size={15} />Reject</button></>}
                           {result?.status === 'APPROVED' && <>{correcting ? <button className="inline-flex items-center gap-2 rounded-xl bg-pitch-900 px-3 py-2.5 text-sm font-semibold text-white disabled:opacity-50" disabled={busyId === fixture.id || !correctionReasons[fixture.id]?.trim() || !draftIsComplete(fixture.id)} onClick={() => void correctResult(fixture)} type="button"><Save size={15} />Save correction</button> : <button className="inline-flex items-center gap-2 rounded-xl border border-slate-200 px-3 py-2.5 text-sm font-semibold text-pitch-900" onClick={() => setCorrectionOpen((current) => ({ ...current, [fixture.id]: true }))} type="button"><ClipboardCheck size={15} />Correct result</button>}</>}
                         </div>
