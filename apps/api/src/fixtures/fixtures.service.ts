@@ -419,7 +419,7 @@ export class FixturesService {
           newValues: { status: nextStatus ?? fixture.status, phase: nextPhase }
         }
       });
-    });
+    }, { maxWait: 10000, timeout: 20000 });
     return this.matchday(fixtureId);
   }
 

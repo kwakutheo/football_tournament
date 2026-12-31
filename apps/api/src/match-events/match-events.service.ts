@@ -7,6 +7,7 @@ import { PlayerStatisticsService } from '../players/player-statistics.service';
 import { toMatchMinute } from './match-minutes.rules';
 
 const scoringEvents: MatchEventType[] = ['GOAL', 'PENALTY_SCORED'];
+const transactionOptions = { maxWait: 10000, timeout: 20000 };
 
 @Injectable()
 export class MatchEventsService {
@@ -79,7 +80,7 @@ export class MatchEventsService {
           }
         });
         return event;
-      });
+      }, transactionOptions);
     } catch (error) {
       if (normalizedIdempotencyKey && error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
         const existing = await this.prisma.matchEvent.findUnique({
@@ -138,7 +139,7 @@ export class MatchEventsService {
         }
       });
       return updated;
-    });
+    }, transactionOptions);
   }
 
   async remove(eventId: string, userId: string) {
@@ -162,7 +163,7 @@ export class MatchEventsService {
         }
       });
       return { deleted: true, eventId };
-    });
+    }, transactionOptions);
   }
 
   private async updateScore(transaction: Prisma.TransactionClient, fixtureId: string, homeTeamId: string, awayTeamId: string): Promise<void> {
@@ -217,22 +218,45 @@ export class MatchEventsService {
     });
 
     const existingByPlayer = new Map(existingStats.map((stat) => [stat.playerId, stat]));
+    const toCreate: Prisma.PlayerMatchStatCreateManyInput[] = [];
+    const toUpdate: Prisma.Sql[] = [];
     for (const [playerId, stats] of derived) {
       const existing = existingByPlayer.get(playerId);
-      const data = {
-        teamId: stats.teamId,
-        appeared: stats.appeared,
-        goals: stats.goals,
-        assists: stats.assists,
-        yellowCards: stats.yellowCards,
-        redCards: stats.redCards,
-        saves: stats.saves
-      };
       if (existing) {
-        await transaction.playerMatchStat.update({ where: { id: existing.id }, data });
+        toUpdate.push(
+          Prisma.sql`(${existing.id}::text, ${stats.teamId}::text, ${stats.appeared}::boolean, ${stats.goals}::integer, ${stats.assists}::integer, ${stats.yellowCards}::integer, ${stats.redCards}::integer, ${stats.saves}::integer)`
+        );
       } else {
-        await transaction.playerMatchStat.create({ data: { fixtureId, playerId, ...data } });
+        toCreate.push({
+          fixtureId,
+          playerId,
+          teamId: stats.teamId,
+          appeared: stats.appeared,
+          goals: stats.goals,
+          assists: stats.assists,
+          yellowCards: stats.yellowCards,
+          redCards: stats.redCards,
+          saves: stats.saves
+        });
       }
+    }
+    if (toCreate.length > 0) {
+      await transaction.playerMatchStat.createMany({ data: toCreate, skipDuplicates: true });
+    }
+    if (toUpdate.length > 0) {
+      await transaction.$executeRaw(Prisma.sql`
+        UPDATE "PlayerMatchStat" AS s
+        SET "teamId" = v."teamId",
+            "appeared" = v."appeared",
+            "goals" = v."goals",
+            "assists" = v."assists",
+            "yellowCards" = v."yellowCards",
+            "redCards" = v."redCards",
+            "saves" = v."saves",
+            "updatedAt" = NOW()
+        FROM (VALUES ${Prisma.join(toUpdate)}) AS v("id", "teamId", "appeared", "goals", "assists", "yellowCards", "redCards", "saves")
+        WHERE s."id" = v."id"
+      `);
     }
   }
 

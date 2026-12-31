@@ -112,7 +112,10 @@ export class PlayerStatisticsService {
   }
 
   async recalculateAutomaticMinutes(fixtureId: string): Promise<void> {
-    await this.prisma.$transaction((transaction) => this.rebuildAutomaticMinutes(transaction, fixtureId, MATCH_TOTAL_MINUTES));
+    await this.prisma.$transaction(
+      (transaction) => this.rebuildAutomaticMinutes(transaction, fixtureId, MATCH_TOTAL_MINUTES),
+      { maxWait: 10000, timeout: 20000 }
+    );
   }
 
   async rebuildAutomaticMinutes(
@@ -144,15 +147,20 @@ export class PlayerStatisticsService {
       skipDuplicates: true
     });
     const stats = await transaction.playerMatchStat.findMany({ where: { fixtureId }, select: { id: true, playerId: true } });
-    for (const stat of stats) {
-      await transaction.playerMatchStat.update({
-        where: { id: stat.id },
-        data: {
-          appeared: participatingPlayerIds.has(stat.playerId) || (automaticMinutes.get(stat.playerId) ?? 0) !== 0,
-          minutesPlayed: automaticMinutes.get(stat.playerId) ?? 0
-        }
-      });
-    }
+    if (stats.length === 0) return;
+    const values = stats.map((stat) => {
+      const minutesPlayed = automaticMinutes.get(stat.playerId) ?? 0;
+      const appeared = participatingPlayerIds.has(stat.playerId) || minutesPlayed !== 0;
+      return Prisma.sql`(${stat.id}::text, ${appeared}::boolean, ${minutesPlayed}::integer)`;
+    });
+    await transaction.$executeRaw(Prisma.sql`
+      UPDATE "PlayerMatchStat" AS s
+      SET "appeared" = v."appeared",
+          "minutesPlayed" = v."minutesPlayed",
+          "updatedAt" = NOW()
+      FROM (VALUES ${Prisma.join(values)}) AS v("id", "appeared", "minutesPlayed")
+      WHERE s."id" = v."id"
+    `);
   }
 
   private async ensureLineupStats(fixtureId: string): Promise<void> {
