@@ -15,7 +15,7 @@ import {
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { apiRequest, getStoredAuthToken, getStoredAuthUser, type StoredAuthUser } from '../../../lib/api-client';
-import { formatMatchEventTime, MATCH_HALF_MINUTES } from '../../../lib/match-time';
+import { formatMatchEventTime, parseMatchTimeInput } from '../../../lib/match-time';
 
 type FixtureStatus = 'SCHEDULED' | 'IN_PROGRESS' | 'COMPLETED' | 'POSTPONED' | 'CANCELLED';
 type MatchPhase = 'NOT_STARTED' | 'FIRST_HALF' | 'HALF_TIME' | 'SECOND_HALF' | 'FULL_TIME';
@@ -218,8 +218,9 @@ export default function FriendlyMatchesPage() {
   async function recordGoal(match: FriendlyMatch): Promise<void> {
     const token = getStoredAuthToken();
     const draft = eventDrafts[match.id] ?? initialEventDraft;
-    if (!token || !draft.minute) {
-      setError('Enter the minute before recording a goal.');
+    const parsedMatchTime = parseMatchTimeInput(draft.minute, draft.addedTime);
+    if (!token || !parsedMatchTime) {
+      setError('Enter a valid minute from 1 to 25, optionally in the form 25+2.');
       return;
     }
     setBusyId(`event-${match.id}`);
@@ -228,7 +229,7 @@ export default function FriendlyMatchesPage() {
     try {
       await apiRequest(`/friendly-matches/${match.id}/events`, {
         method: 'POST',
-        body: JSON.stringify({ type: 'GOAL', side: draft.side, minute: Number(draft.minute), addedTime: draft.addedTime ? Number(draft.addedTime) : undefined, scorerName: draft.scorerName || undefined, notes: draft.notes || undefined })
+        body: JSON.stringify({ type: 'GOAL', side: draft.side, minute: parsedMatchTime.minute, addedTime: parsedMatchTime.addedTime, scorerName: draft.scorerName || undefined, notes: draft.notes || undefined })
       }, token);
       setMessage('Friendly-match goal recorded.');
       setEventDrafts((current) => ({ ...current, [match.id]: { ...draft, minute: '', addedTime: '', scorerName: '', notes: '' } }));
@@ -311,7 +312,8 @@ export default function FriendlyMatchesPage() {
                 {active && (
                   <div className="border-b border-slate-100 p-4 sm:p-6">
                     <div className="flex items-center gap-2"><Clock3 className="text-coral" size={18} /><div><p className="text-xs font-bold uppercase tracking-[0.14em] text-coral">Live goal entry</p><p className="mt-1 text-sm text-slate-500">Record the actual goal time. Scorer name is optional.</p></div></div>
-                    <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-5"><select className="min-h-[42px] rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm" value={eventDraft.side} onChange={(event) => updateEventDraft(match.id, 'side', event.target.value)}><option value="HOME">{match.homeTeamName}</option><option value="AWAY">{match.awayTeamName}</option></select><input className="min-h-[42px] rounded-xl border border-slate-200 px-3 py-2 text-sm" min="1" max={MATCH_HALF_MINUTES} placeholder="Minute in this half (1–25)" type="number" value={eventDraft.minute} onChange={(event) => updateEventDraft(match.id, 'minute', event.target.value)} /><input className="min-h-[42px] rounded-xl border border-slate-200 px-3 py-2 text-sm" min="1" max="30" placeholder="Stoppage (optional)" type="number" value={eventDraft.addedTime} onChange={(event) => updateEventDraft(match.id, 'addedTime', event.target.value)} /><input className="min-h-[42px] rounded-xl border border-slate-200 px-3 py-2 text-sm" placeholder="Scorer (optional)" value={eventDraft.scorerName} onChange={(event) => updateEventDraft(match.id, 'scorerName', event.target.value)} /><input className="min-h-[42px] rounded-xl border border-slate-200 px-3 py-2 text-sm" placeholder="Note (optional)" value={eventDraft.notes} onChange={(event) => updateEventDraft(match.id, 'notes', event.target.value)} /></div>
+                    <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-5"><select className="min-h-[42px] rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm" value={eventDraft.side} onChange={(event) => updateEventDraft(match.id, 'side', event.target.value)}><option value="HOME">{match.homeTeamName}</option><option value="AWAY">{match.awayTeamName}</option></select><input className="min-h-[42px] rounded-xl border border-slate-200 px-3 py-2 text-sm" inputMode="text" pattern="[0-9]{1,2}(\+[0-9]{1,2})?" placeholder="Minute (1–25 or 25+2)" type="text" value={eventDraft.minute} onChange={(event) => updateEventDraft(match.id, 'minute', event.target.value)} /><input className="min-h-[42px] rounded-xl border border-slate-200 px-3 py-2 text-sm" min="1" max="30" placeholder="Stoppage separately (optional)" type="number" value={eventDraft.addedTime} onChange={(event) => updateEventDraft(match.id, 'addedTime', event.target.value)} /><input className="min-h-[42px] rounded-xl border border-slate-200 px-3 py-2 text-sm" placeholder="Scorer (optional)" value={eventDraft.scorerName} onChange={(event) => updateEventDraft(match.id, 'scorerName', event.target.value)} /><input className="min-h-[42px] rounded-xl border border-slate-200 px-3 py-2 text-sm" placeholder="Note (optional)" value={eventDraft.notes} onChange={(event) => updateEventDraft(match.id, 'notes', event.target.value)} /></div>
+                    <p className="mt-3 text-xs text-slate-400">Enter stoppage time directly, for example <strong>25+2</strong>, or use the separate field.</p>
                     <button className="mt-3 inline-flex min-h-[42px] items-center gap-2 rounded-xl bg-pitch-900 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50" disabled={busyId === `event-${match.id}` || !eventDraft.minute} onClick={() => void recordGoal(match)} type="button"><Check size={16} />Record goal</button>
                   </div>
                 )}

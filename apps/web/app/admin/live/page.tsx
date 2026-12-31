@@ -5,7 +5,7 @@ import { Activity, ArrowLeft, CloudUpload, Pause, Play, RefreshCw, Save, Square,
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { apiRequest, getPreferredTournamentId, getStoredAuthToken, getStoredAuthUser, OfflineQueueUnavailableError, OfflineQueuedError, StoredAuthUser } from '../../../lib/api-client';
 import { flushOfflineEventQueue, getOfflineQueueSummary, offlineEventsSyncedEventName, offlineQueueUpdatedEventName, retryFailedOfflineEvents, OfflineQueueSummary } from '../../../lib/offline-event-queue';
-import { formatMatchEventTime, MATCH_HALF_MINUTES } from '../../../lib/match-time';
+import { formatMatchEventTime, parseMatchTimeInput } from '../../../lib/match-time';
 
 type LineupRole = 'STARTER' | 'SUBSTITUTE';
 type EventType = 'GOAL' | 'PENALTY_SCORED' | 'PENALTY_MISSED' | 'GOALKEEPER_SAVE' | 'SUBSTITUTION' | 'YELLOW_CARD' | 'RED_CARD' | 'INJURY';
@@ -263,13 +263,18 @@ export default function LiveMatchdayPage() {
   async function addEvent(): Promise<void> {
     const token = getStoredAuthToken();
     if (!token || !selectedFixtureId) return;
+    const parsedMatchTime = parseMatchTimeInput(eventDraft.minute, eventDraft.addedTime);
+    if (!parsedMatchTime) {
+      setError('Enter a valid minute from 1 to 25, optionally in the form 25+2.');
+      return;
+    }
     if (eventDraft.type === 'SUBSTITUTION' && eventDraft.teamId && substitutionsUsed(eventDraft.teamId) >= 5) {
       setError('This team has already used all five substitutions.');
       return;
     }
     setBusy(true); setMessage(''); setError('');
     try {
-      await apiRequest(`/fixtures/${selectedFixtureId}/events`, { method: 'POST', body: JSON.stringify({ ...eventDraft, minute: Number(eventDraft.minute), addedTime: eventDraft.addedTime ? Number(eventDraft.addedTime) : undefined, relatedPlayerId: eventDraft.relatedPlayerId || undefined, notes: eventDraft.notes || undefined }) }, token);
+      await apiRequest(`/fixtures/${selectedFixtureId}/events`, { method: 'POST', body: JSON.stringify({ ...eventDraft, minute: parsedMatchTime.minute, addedTime: parsedMatchTime.addedTime, relatedPlayerId: eventDraft.relatedPlayerId || undefined, notes: eventDraft.notes || undefined }) }, token);
       setMessage('Live event recorded with the match time and player statistics updated.');
       await loadFixture(selectedFixtureId, token);
       clearEventDraft();
@@ -428,15 +433,16 @@ export default function LiveMatchdayPage() {
             <div className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
               <select className="min-h-[44px] rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm" value={eventDraft.type} onChange={(event) => setEventDraft({ ...eventDraft, type: event.target.value as EventType, playerId: '', relatedPlayerId: '' })}>{eventTypes.map((type) => <option key={type.value} value={type.value}>{type.label}</option>)}</select>
               <select className="min-h-[44px] rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm" value={eventDraft.teamId} onChange={(event) => setEventDraft({ ...eventDraft, teamId: event.target.value, playerId: '', relatedPlayerId: '' })}><option value="">Select team</option><option value={matchday.homeTeam.id}>{matchday.homeTeam.name}</option><option value={matchday.awayTeam.id}>{matchday.awayTeam.name}</option></select>
-              <input className="min-h-[44px] rounded-xl border border-slate-200 px-3 py-2.5 text-sm" min="1" max={MATCH_HALF_MINUTES} placeholder="Minute in this half (1–25)" required type="number" value={eventDraft.minute} onChange={(event) => setEventDraft({ ...eventDraft, minute: event.target.value })} />
-              <input className="min-h-[44px] rounded-xl border border-slate-200 px-3 py-2.5 text-sm" min="1" max="30" placeholder="Stoppage time (optional)" type="number" value={eventDraft.addedTime} onChange={(event) => setEventDraft({ ...eventDraft, addedTime: event.target.value })} />
+               <input className="min-h-[44px] rounded-xl border border-slate-200 px-3 py-2.5 text-sm" inputMode="text" pattern="[0-9]{1,2}(\+[0-9]{1,2})?" placeholder="Minute (1–25 or 25+2)" required type="text" value={eventDraft.minute} onChange={(event) => setEventDraft({ ...eventDraft, minute: event.target.value })} />
+               <input className="min-h-[44px] rounded-xl border border-slate-200 px-3 py-2.5 text-sm" min="1" max="30" placeholder="Stoppage separately (optional)" type="number" value={eventDraft.addedTime} onChange={(event) => setEventDraft({ ...eventDraft, addedTime: event.target.value })} />
               <select className="min-h-[44px] rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm" value={eventDraft.playerId} onChange={(event) => setEventDraft({ ...eventDraft, playerId: event.target.value })}><option value="">{eventDraft.type === 'SUBSTITUTION' && eventDraft.teamId && eventPlayers.length === 0 ? 'No substitutes saved' : 'Select player'}</option>{eventPlayers.map((registration) => <option key={registration.player.id} value={registration.player.id}>{registration.player.fullName}</option>)}</select>
               {(eventDraft.type === 'SUBSTITUTION' || eventDraft.type === 'GOAL') && <select className="min-h-[44px] rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm" value={eventDraft.relatedPlayerId} onChange={(event) => setEventDraft({ ...eventDraft, relatedPlayerId: event.target.value })}><option value="">{eventDraft.type === 'GOAL' ? 'Assist (optional)' : 'Player leaving'}</option>{selectedTeamPlayers.filter((registration) => registration.player.id !== eventDraft.playerId && (eventDraft.type !== 'SUBSTITUTION' || activePlayerIds(eventDraft.teamId).has(registration.player.id))).map((registration) => <option key={registration.player.id} value={registration.player.id}>{registration.player.fullName}</option>)}</select>}
               <input className="min-h-[44px] rounded-xl border border-slate-200 px-3 py-2.5 text-sm" placeholder="Optional note" value={eventDraft.notes} onChange={(event) => setEventDraft({ ...eventDraft, notes: event.target.value })} />
             </div>
             {eventDraft.type === 'SUBSTITUTION' && eventDraft.teamId && eventPlayers.length === 0 && <p className="mt-3 rounded-xl bg-amber-50 px-3 py-2.5 text-sm font-medium text-amber-800">No substitute players were saved for this team. Select bench players in the lineup before starting the match.</p>}
             {eventDraft.type === 'SUBSTITUTION' && eventDraft.teamId && substitutionsUsed(eventDraft.teamId) >= 5 && <p className="mt-3 text-sm font-medium text-red-600">This team has used all five substitutions.</p>}
-            <button className="mt-4 min-h-[46px] w-full rounded-xl bg-pitch-900 px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-pitch-800 disabled:opacity-50 sm:w-auto" disabled={busy || !eventDraft.minute || !eventDraft.teamId || !eventDraft.playerId || (eventDraft.type === 'SUBSTITUTION' && substitutionsUsed(eventDraft.teamId) >= 5)} onClick={() => void addEvent()} type="button">Record event</button>
+             <p className="mt-3 text-xs text-slate-400">Enter stoppage time directly, for example <strong>25+2</strong>, or use the separate field.</p>
+             <button className="mt-4 min-h-[46px] w-full rounded-xl bg-pitch-900 px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-pitch-800 disabled:opacity-50 sm:w-auto" disabled={busy || !eventDraft.minute || !eventDraft.teamId || !eventDraft.playerId || (eventDraft.type === 'SUBSTITUTION' && substitutionsUsed(eventDraft.teamId) >= 5)} onClick={() => void addEvent()} type="button">Record event</button>
             <div className="mt-6 space-y-2">
               {matchday.events.map((event) => (
                 <div className="flex items-start gap-3 rounded-xl bg-slate-50 p-3 text-sm" key={event.id}>
