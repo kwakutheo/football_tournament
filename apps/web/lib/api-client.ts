@@ -33,6 +33,19 @@ export function getStoredAuthToken(): string | null {
   return window.localStorage.getItem('otwetiri_access_token');
 }
 
+function clearStoredAuth(): void {
+  if (typeof window === 'undefined') return;
+  window.localStorage.removeItem('otwetiri_access_token');
+  window.localStorage.removeItem('otwetiri_auth_user');
+  window.localStorage.removeItem(selectedTournamentStorageKey);
+}
+
+function handleUnauthorizedResponse(): void {
+  if (typeof window === 'undefined') return;
+  clearStoredAuth();
+  if (!window.location.pathname.startsWith('/login')) window.location.assign('/login');
+}
+
 export function getStoredAuthUser(): StoredAuthUser | null {
   if (typeof window === 'undefined') return null;
   const stored = window.localStorage.getItem('otwetiri_auth_user');
@@ -128,6 +141,7 @@ export async function apiRequest<T>(path: string, init?: RequestInit, token?: st
   }
 
   if (!response.ok) {
+    if (response.status === 401) handleUnauthorizedResponse();
     const payload = await response.json().catch(() => null) as { message?: string | string[] } | null;
     const message = Array.isArray(payload?.message) ? payload.message.join(', ') : payload?.message;
     throw new Error(message || `API request failed with status ${response.status}`);
