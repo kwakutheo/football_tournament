@@ -5,15 +5,15 @@ import { Activity, Radio } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { apiRequest } from '../../../lib/api-client';
 import { PublicHeader } from '../../../components/public-header';
+import { formatMatchEventTime, MATCH_HALF_MINUTES } from '../../../lib/match-time';
 
 interface LiveEvent { id: string; type: string; period: 'FIRST_HALF' | 'SECOND_HALF'; minute: number; addedTime: number | null; notes: string | null; team: { id: string; name: string }; player: { id: string; fullName: string } | null; relatedPlayer: { id: string; fullName: string } | null; }
 interface LiveMatch { matchType: 'OFFICIAL' | 'FRIENDLY'; id: string; matchNumber: number | null; matchDate: string | null; kickOffTime: string | null; venue: string | null; phase: 'FIRST_HALF' | 'HALF_TIME' | 'SECOND_HALF' | 'FULL_TIME'; firstHalfStartedAt: string | null; halfTimeAt: string | null; secondHalfStartedAt: string | null; fullTimeAt: string | null; competition: { code: string; name: string }; homeTeam: { id: string; name: string; suburbName: string }; awayTeam: { id: string; name: string; suburbName: string }; score: { homeGoals: number; awayGoals: number }; events: LiveEvent[]; }
-const MATCH_HALF_MINUTES = 25;
 
 const eventLabels: Record<string, string> = { GOAL: 'Goal', PENALTY_SCORED: 'Penalty scored', PENALTY_MISSED: 'Penalty missed', GOALKEEPER_SAVE: 'Goalkeeper save', SUBSTITUTION: 'Substitution', YELLOW_CARD: 'Yellow card', RED_CARD: 'Red card', INJURY: 'Injury' };
 
 function eventTimeLabel(event: LiveEvent): string {
-  return `${event.minute}${event.addedTime ? `+${event.addedTime}` : ''}' (${event.period === 'FIRST_HALF' ? '1H' : '2H'})`;
+  return formatMatchEventTime(event.period, event.minute, event.addedTime);
 }
 
 function matchClockLabel(match: LiveMatch, now: number): string {

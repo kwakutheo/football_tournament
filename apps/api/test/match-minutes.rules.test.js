@@ -44,6 +44,8 @@ test('automatic minutes calculates second-half substitutions and added time', ()
   assert.equal(minutes.get('starter-1'), 30);
   assert.equal(minutes.get('substitute-1'), 20);
   assert.equal(toMatchMinute('FIRST_HALF', 25, 2), 27);
+  assert.equal(toMatchMinute('SECOND_HALF', 22, 0), 47);
+  assert.equal(toMatchMinute('SECOND_HALF', 25, 2), 52);
 });
 
 test('automatic minutes supports a substitute leaving later', () => {
