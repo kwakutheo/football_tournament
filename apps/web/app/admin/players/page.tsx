@@ -1,7 +1,7 @@
 'use client';
 
-import { Award, Plus, UserPlus, UsersRound } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { Award, Plus, Trash2, UserPlus, UsersRound } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { apiRequest, getPreferredTournamentId, getStoredAuthToken } from '../../../lib/api-client';
 
 type CompetitionCode = 'JUNIOR' | 'SENIOR';
@@ -39,6 +39,13 @@ interface Registration {
   team: Team;
 }
 
+interface BulkPlayerRow {
+  id: string;
+  teamId: string;
+  fullName: string;
+  isOutsideOtwetiri: boolean;
+}
+
 interface PlayerStatistic {
   playerId: string;
   player: Player;
@@ -64,6 +71,10 @@ const awardLabels: Record<AwardType, string> = {
   BEST_GOALKEEPER: 'Best goalkeeper'
 };
 
+function normalizePlayerName(value: string): string {
+  return value.trim().replace(/\s+/g, ' ').toLowerCase();
+}
+
 export default function PlayersPage() {
   const [tournament, setTournament] = useState<Tournament | null>(null);
   const [selectedCompetitionId, setSelectedCompetitionId] = useState('');
@@ -71,8 +82,14 @@ export default function PlayersPage() {
   const [statistics, setStatistics] = useState<PlayerStatistic[]>([]);
   const [awards, setAwards] = useState<Award[]>([]);
   const [selectedTeamId, setSelectedTeamId] = useState('');
-  const [fullName, setFullName] = useState('');
-  const [isOutsideOtwetiri, setIsOutsideOtwetiri] = useState(false);
+  const bulkRowId = useRef(0);
+  const createBulkRow = (): BulkPlayerRow => ({
+    id: `bulk-player-${bulkRowId.current++}`,
+    teamId: '',
+    fullName: '',
+    isOutsideOtwetiri: false
+  });
+  const [bulkRows, setBulkRows] = useState<BulkPlayerRow[]>(() => [createBulkRow()]);
   const [existingPlayerId, setExistingPlayerId] = useState('');
   const [awardType, setAwardType] = useState<AwardType>('BEST_PLAYER');
   const [awardPlayerId, setAwardPlayerId] = useState('');
@@ -138,6 +155,8 @@ export default function PlayersPage() {
     const token = getStoredAuthToken();
     if (!token) return;
     setSelectedCompetitionId(competitionId);
+    setSelectedTeamId('');
+    setBulkRows([createBulkRow()]);
     setMessage('');
     setError('');
     try {
@@ -147,23 +166,56 @@ export default function PlayersPage() {
     }
   }
 
-  async function createPlayer(): Promise<void> {
+  function updateBulkRow(rowId: string, changes: Partial<Omit<BulkPlayerRow, 'id'>>): void {
+    setBulkRows((current) => current.map((row) => row.id === rowId ? { ...row, ...changes } : row));
+  }
+
+  function addBulkRow(): void {
+    setBulkRows((current) => [...current, createBulkRow()]);
+  }
+
+  function removeBulkRow(rowId: string): void {
+    setBulkRows((current) => current.length === 1 ? current : current.filter((row) => row.id !== rowId));
+  }
+
+  async function bulkCreatePlayers(): Promise<void> {
     const token = getStoredAuthToken();
-    if (!token || !selectedTeamId || !fullName.trim()) return;
+    if (!token || !selectedCompetitionId) return;
+    const incompleteIndex = bulkRows.findIndex((row) => !row.teamId || !row.fullName.trim());
+    if (incompleteIndex >= 0) {
+      setError(`Complete player ${incompleteIndex + 1} before submitting the list.`);
+      setMessage('');
+      return;
+    }
+    const duplicateNames = new Set<string>();
+    for (const [index, row] of bulkRows.entries()) {
+      const normalizedName = normalizePlayerName(row.fullName);
+      if (duplicateNames.has(normalizedName)) {
+        setError(`Player ${index + 1} has a duplicate name in this list.`);
+        setMessage('');
+        return;
+      }
+      duplicateNames.add(normalizedName);
+    }
     setBusy(true);
     setMessage('');
     setError('');
     try {
-      await apiRequest(`/teams/${selectedTeamId}/players`, {
+      await apiRequest(`/competitions/${selectedCompetitionId}/players/bulk`, {
         method: 'POST',
-        body: JSON.stringify({ fullName: fullName.trim(), isOutsideOtwetiri })
+        body: JSON.stringify({
+          players: bulkRows.map((row) => ({
+            teamId: row.teamId,
+            fullName: row.fullName.trim().replace(/\s+/g, ' '),
+            isOutsideOtwetiri: row.isOutsideOtwetiri
+          }))
+        })
       }, token);
-      setFullName('');
-      setIsOutsideOtwetiri(false);
-      setMessage('Player registered successfully.');
+      setBulkRows([createBulkRow()]);
+      setMessage(`${bulkRows.length} player${bulkRows.length === 1 ? '' : 's'} registered successfully.`);
       await refresh();
-    } catch {
-      setError('The player could not be registered. Check the suburb and outside-player limit.');
+    } catch (requestError) {
+      setError(requestError instanceof Error ? requestError.message : 'The players could not be registered. Check the suburb and outside-player limit.');
     } finally {
       setBusy(false);
     }
@@ -247,14 +299,24 @@ export default function PlayersPage() {
       {selectedCompetition && <>
         <section className="grid gap-6 xl:grid-cols-[1.1fr_0.9fr]">
           <div className="rounded-2xl border border-slate-200/80 bg-white p-6 shadow-soft">
-            <div className="flex items-center gap-3 border-b border-slate-100 pb-5"><UsersRound className="text-coral" size={20} /><div><h3 className="font-bold text-pitch-950">Register a player</h3><p className="mt-1 text-xs text-slate-500">Maximum three outside-Otwetiri players per team, independently by division.</p></div></div>
-            <div className="mt-5 grid gap-3 sm:grid-cols-2">
-              <label className="text-xs font-bold uppercase tracking-[0.12em] text-slate-400">Team<select className="mt-2 w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm font-medium normal-case tracking-normal text-slate-700" value={selectedTeamId} onChange={(event) => setSelectedTeamId(event.target.value)}><option value="">Select team</option>{selectedCompetition.teams.map((team) => <option key={team.id} value={team.id}>{team.name} · {team.suburbName}</option>)}</select></label>
-              <label className="text-xs font-bold uppercase tracking-[0.12em] text-slate-400">New player full name<input className="mt-2 w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm normal-case tracking-normal text-slate-700" value={fullName} onChange={(event) => setFullName(event.target.value)} placeholder="e.g. Kwame Mensah" /></label>
+            <div className="flex items-center gap-3 border-b border-slate-100 pb-5"><UsersRound className="text-coral" size={20} /><div><h3 className="font-bold text-pitch-950">Register players in bulk</h3><p className="mt-1 text-xs text-slate-500">Add as many players as needed, then submit the complete list once. Maximum three outside-Otwetiri players per team.</p></div></div>
+            <div className="mt-5 space-y-3">
+              {bulkRows.map((row, index) => <div className="rounded-xl border border-slate-200 p-4" key={row.id}>
+                <div className="mb-3 flex items-center justify-between gap-3"><p className="text-xs font-bold uppercase tracking-[0.12em] text-slate-400">Player {index + 1}</p>{bulkRows.length > 1 && <button aria-label={`Remove player ${index + 1}`} className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-bold text-red-600 hover:bg-red-50" disabled={busy} onClick={() => removeBulkRow(row.id)} type="button"><Trash2 size={14} />Remove</button>}</div>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <label className="text-xs font-bold uppercase tracking-[0.12em] text-slate-400">Team<select className="mt-2 w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm font-medium normal-case tracking-normal text-slate-700" value={row.teamId} onChange={(event) => updateBulkRow(row.id, { teamId: event.target.value })}><option value="">Select team</option>{selectedCompetition.teams.map((team) => <option key={team.id} value={team.id}>{team.name} · {team.suburbName}</option>)}</select></label>
+                  <label className="text-xs font-bold uppercase tracking-[0.12em] text-slate-400">Player full name<input className="mt-2 w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm normal-case tracking-normal text-slate-700" value={row.fullName} onChange={(event) => updateBulkRow(row.id, { fullName: event.target.value })} placeholder="e.g. Kwame Mensah" /></label>
+                </div>
+                <label className="mt-3 flex items-center gap-3 text-sm font-medium text-slate-600"><input checked={row.isOutsideOtwetiri} onChange={(event) => updateBulkRow(row.id, { isOutsideOtwetiri: event.target.checked })} type="checkbox" />Player is from outside Otwetiri</label>
+              </div>)}
             </div>
-            <label className="mt-4 flex items-center gap-3 text-sm font-medium text-slate-600"><input checked={isOutsideOtwetiri} onChange={(event) => setIsOutsideOtwetiri(event.target.checked)} type="checkbox" />Player is from outside Otwetiri</label>
-            <button className="mt-5 inline-flex items-center gap-2 rounded-xl bg-pitch-900 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-50" disabled={busy || !selectedTeamId || !fullName.trim()} onClick={() => void createPlayer()} type="button"><Plus size={16} />Register new player</button>
+            <div className="mt-5 flex flex-wrap gap-3">
+              <button className="inline-flex items-center gap-2 rounded-xl border border-slate-200 px-4 py-2.5 text-sm font-semibold text-pitch-900 disabled:opacity-50" disabled={busy} onClick={addBulkRow} type="button"><Plus size={16} />Add another player</button>
+              <button className="inline-flex items-center gap-2 rounded-xl bg-pitch-900 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-50" disabled={busy} onClick={() => void bulkCreatePlayers()} type="button"><UsersRound size={16} />Submit {bulkRows.length} player{bulkRows.length === 1 ? '' : 's'}</button>
+            </div>
+            <p className="mt-3 text-xs text-slate-400">All rows are checked before anything is saved. You can return later and submit another list.</p>
             <div className="my-6 border-t border-slate-100" />
+            <label className="text-xs font-bold uppercase tracking-[0.12em] text-slate-400">Team for an existing player<select className="mt-2 w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm font-medium normal-case tracking-normal text-slate-700" value={selectedTeamId} onChange={(event) => setSelectedTeamId(event.target.value)}><option value="">Select team</option>{selectedCompetition.teams.map((team) => <option key={team.id} value={team.id}>{team.name} · {team.suburbName}</option>)}</select></label>
             <label className="text-xs font-bold uppercase tracking-[0.12em] text-slate-400">Register an existing player in this division<select className="mt-2 w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm font-medium normal-case tracking-normal text-slate-700" value={existingPlayerId} onChange={(event) => setExistingPlayerId(event.target.value)}><option value="">Select existing player</option>{allPlayers.filter((player) => !registeredPlayerIdsForTeam.has(player.id)).map((player) => <option key={player.id} value={player.id}>{player.fullName}</option>)}</select></label>
             <button className="mt-4 inline-flex items-center gap-2 rounded-xl border border-slate-200 px-4 py-2.5 text-sm font-semibold text-pitch-900 disabled:opacity-50" disabled={busy || !selectedTeamId || !existingPlayerId} onClick={() => void registerExisting()} type="button"><UserPlus size={16} />Add existing player</button>
           </div>

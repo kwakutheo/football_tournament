@@ -6,6 +6,7 @@ import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { Roles } from '../auth/roles.decorator';
 import { RolesGuard } from '../auth/roles.guard';
 import { CorrectPlayerStatsDto } from './dto/correct-player-stats.dto';
+import { BulkCreatePlayersDto } from './dto/bulk-create-players.dto';
 import { CreatePlayerDto } from './dto/create-player.dto';
 import { DecideAwardDto } from './dto/decide-award.dto';
 import { RegisterPlayerDto } from './dto/register-player.dto';
@@ -40,6 +41,16 @@ export class PlayersController {
   @Roles(...administratorRoles)
   registerExisting(@Param('teamId') teamId: string, @Body() dto: RegisterPlayerDto, @Req() request: AuthenticatedRequest) {
     return this.playersService.registerExisting(teamId, dto, request.user.sub);
+  }
+
+  @Post('competitions/:competitionId/players/bulk')
+  @Roles(...administratorRoles)
+  bulkCreateAndRegister(
+    @Param('competitionId') competitionId: string,
+    @Body() dto: BulkCreatePlayersDto,
+    @Req() request: AuthenticatedRequest
+  ) {
+    return this.playersService.bulkCreateAndRegister(competitionId, dto, request.user.sub);
   }
 
   @Patch('player-registrations/:id')

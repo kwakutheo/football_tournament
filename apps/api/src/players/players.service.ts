@@ -1,6 +1,7 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../database/prisma.service';
+import { BulkCreatePlayersDto } from './dto/bulk-create-players.dto';
 import { CreatePlayerDto } from './dto/create-player.dto';
 import { DecideAwardDto } from './dto/decide-award.dto';
 import { RegisterPlayerDto } from './dto/register-player.dto';
@@ -13,6 +14,10 @@ const registrationInclude = {
   competition: true,
   registeredBy: { select: { id: true, username: true, fullName: true } }
 } as const;
+
+function normalizePlayerName(value: string): string {
+  return value.trim().replace(/\s+/g, ' ').toLowerCase();
+}
 
 @Injectable()
 export class PlayersService {
@@ -52,6 +57,75 @@ export class PlayersService {
         throw new NotFoundException('Player not found');
       }
       return this.registerInTransaction(transaction, team, player.id, userId);
+    });
+  }
+
+  async bulkCreateAndRegister(competitionId: string, dto: BulkCreatePlayersDto, userId: string) {
+    const rows = dto.players.map((row) => ({
+      teamId: row.teamId,
+      fullName: row.fullName.trim().replace(/\s+/g, ' '),
+      isOutsideOtwetiri: row.isOutsideOtwetiri
+    }));
+    const names = new Set<string>();
+    for (const [index, row] of rows.entries()) {
+      if (row.fullName.length < 2) {
+        throw new BadRequestException(`Player ${index + 1} name must contain at least 2 characters`);
+      }
+      const normalizedName = normalizePlayerName(row.fullName);
+      if (names.has(normalizedName)) {
+        throw new ConflictException(`Player ${index + 1} duplicates another player in this submission`);
+      }
+      names.add(normalizedName);
+    }
+
+    return this.prisma.$transaction(async (transaction) => {
+      const competition = await transaction.competition.findUnique({ where: { id: competitionId } });
+      if (!competition) {
+        throw new NotFoundException('Competition not found');
+      }
+
+      const teamIds = [...new Set(rows.map((row) => row.teamId))];
+      const teams = await transaction.team.findMany({
+        where: { competitionId, id: { in: teamIds } }
+      });
+      if (teams.length !== teamIds.length) {
+        throw new BadRequestException('Every selected team must belong to the selected competition');
+      }
+
+      const existingRegistrations = await transaction.playerRegistration.findMany({
+        where: { competitionId },
+        include: { player: true }
+      });
+      const existingNames = new Set(existingRegistrations.map((registration) => normalizePlayerName(registration.player.fullName)));
+      const duplicateExistingName = rows.find((row) => existingNames.has(normalizePlayerName(row.fullName)));
+      if (duplicateExistingName) {
+        throw new ConflictException(`${duplicateExistingName.fullName} is already registered in this competition; use the existing-player option instead`);
+      }
+
+      const outsideCounts = new Map<string, number>();
+      for (const teamId of teamIds) {
+        outsideCounts.set(teamId, await transaction.playerRegistration.count({
+          where: { teamId, competitionId, status: 'ACTIVE', player: { isOutsideOtwetiri: true } }
+        }));
+      }
+      for (const row of rows) {
+        const currentCount = outsideCounts.get(row.teamId) ?? 0;
+        if (row.isOutsideOtwetiri && currentCount >= 3) {
+          const team = teams.find((item) => item.id === row.teamId);
+          throw new ConflictException(`${team?.name ?? 'This team'} can register a maximum of three outside-Otwetiri players`);
+        }
+        if (row.isOutsideOtwetiri) outsideCounts.set(row.teamId, currentCount + 1);
+      }
+
+      const teamsById = new Map(teams.map((team) => [team.id, team]));
+      const registrations = [];
+      for (const row of rows) {
+        const player = await transaction.player.create({
+          data: { fullName: row.fullName, isOutsideOtwetiri: row.isOutsideOtwetiri }
+        });
+        registrations.push(await this.registerInTransaction(transaction, teamsById.get(row.teamId)!, player.id, userId));
+      }
+      return registrations;
     });
   }
 
