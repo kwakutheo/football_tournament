@@ -99,7 +99,8 @@ export async function getOfflineQueueSummary(): Promise<OfflineQueueSummary> {
   const records = await getAllRecords();
   const pending = records.filter((record) => record.status === 'PENDING').length;
   const failedRecords = records.filter((record) => record.status === 'FAILED');
-  return { pending, failed: failedRecords.length, total: records.length, lastError: failedRecords[failedRecords.length - 1]?.lastError };
+  const recordsWithErrors = records.filter((record) => record.lastError);
+  return { pending, failed: failedRecords.length, total: records.length, lastError: recordsWithErrors[recordsWithErrors.length - 1]?.lastError };
 }
 
 export async function flushOfflineEventQueue(authToken?: string | null, authUserId?: string | null): Promise<OfflineFlushResult> {
@@ -132,7 +133,7 @@ export async function flushOfflineEventQueue(authToken?: string | null, authUser
         const message = Array.isArray(payload.message) ? payload.message.join(', ') : payload.message;
         if (message) serverMessage = message.slice(0, 240);
       } catch { }
-      const retryable = response.status === 408 || response.status === 429 || response.status >= 500;
+      const retryable = response.status === 408 || response.status === 429 || response.status === 502 || response.status === 503 || response.status === 504;
       await putRecord({
         ...record,
         attempts: record.attempts + 1,
