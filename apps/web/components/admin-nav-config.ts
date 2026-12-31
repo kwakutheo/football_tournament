@@ -23,12 +23,12 @@ export interface AdminNavItem {
 
 export const workspaceNavigation: AdminNavItem[] = [
   { label: 'Overview', icon: LayoutDashboard, href: '/admin' },
-  { label: 'Teams & ballots', icon: UsersRound, href: '/admin/setup' },
-  { label: 'Balloting', icon: ClipboardCheck, href: '/admin/ballots' },
+  { label: 'Teams', icon: UsersRound, href: '/admin/setup' },
+  { label: 'Balloting (draw)', icon: ClipboardCheck, href: '/admin/ballots' },
   { label: 'Fixtures', icon: CalendarDays, href: '/admin/fixtures' },
   { label: 'Match results', icon: ClipboardCheck, href: '/admin/results' },
   { label: 'Match statistics', icon: Activity, href: '/admin/match-statistics' },
-  { label: 'Players & awards', icon: UsersRound, href: '/admin/players' },
+  { label: 'Players', icon: UsersRound, href: '/admin/players' },
   { label: 'League tables', icon: BarChart3, href: '/admin/standings' },
   { label: 'Reports', icon: FileBarChart, href: '/admin/reports' },
   { label: 'Live matchday', icon: Radio, href: '/admin/live' },
