@@ -98,7 +98,7 @@ export default function PublicLivePage() {
                     <p className="mt-1 truncate text-xs text-slate-400">{match.awayTeam.suburbName}</p>
                   </div>
                 </div>
-                <p className="mt-4 text-center text-xs text-slate-400 sm:mt-5">{match.venue || 'Venue TBA'} · {match.kickOffTime || 'Kick-off time TBA'}</p>
+                <p className="mt-4 hidden text-center text-xs text-slate-400 sm:mt-5">{match.venue || 'Venue TBA'} · {match.kickOffTime || 'Kick-off time TBA'}</p>
                 {match.events.length > 0 && (
                   <div className="mt-5 space-y-2 border-t border-slate-100 pt-4 sm:mt-6 sm:pt-5">
                     {match.events.map((event) => (
