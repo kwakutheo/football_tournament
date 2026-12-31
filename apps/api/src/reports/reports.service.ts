@@ -130,6 +130,17 @@ export class ReportsService {
                     createdAt: true,
                     player: { select: { id: true, fullName: true } }
                   }
+                },
+                playerStats: {
+                  where: { OR: [{ yellowCards: { gt: 0 } }, { redCards: { gt: 0 } }] },
+                  select: {
+                    playerId: true,
+                    teamId: true,
+                    yellowCards: true,
+                    redCards: true,
+                    updatedAt: true,
+                    player: { select: { id: true, fullName: true } }
+                  }
                 }
               }
             }
@@ -142,19 +153,42 @@ export class ReportsService {
     return {
       tournament: { id: tournament.id, name: tournament.name, seasonLabel: tournament.seasonLabel },
       divisions: tournament.competitions.map((competition) => {
-        const events = competition.fixtures.flatMap((fixture) => fixture.events.map((event) => ({
+        const fixtureDetails = (fixture: (typeof competition.fixtures)[number]) => ({
+          id: fixture.id,
+          matchNumber: fixture.matchNumber,
+          matchDate: fixture.matchDate,
+          status: fixture.status,
+          isPublished: fixture.isPublished,
+          resultStatus: fixture.result?.status ?? null,
+          homeTeam: fixture.homeTeam.name,
+          awayTeam: fixture.awayTeam.name
+        });
+        const eventCards = competition.fixtures.flatMap((fixture) => fixture.events.map((event) => ({
           ...event,
-          fixture: {
-            id: fixture.id,
-            matchNumber: fixture.matchNumber,
-            matchDate: fixture.matchDate,
-            status: fixture.status,
-            isPublished: fixture.isPublished,
-            resultStatus: fixture.result?.status ?? null,
-            homeTeam: fixture.homeTeam.name,
-            awayTeam: fixture.awayTeam.name
-          }
+          fixture: fixtureDetails(fixture)
         })));
+        const statisticCards = competition.fixtures.flatMap((fixture) => fixture.playerStats.flatMap((stat) => {
+          const fixtureInfo = fixtureDetails(fixture);
+          const recordedYellowCards = eventCards.filter((event) => event.fixture.id === fixture.id && event.player?.id === stat.playerId && event.type === MatchEventType.YELLOW_CARD).length;
+          const recordedRedCards = eventCards.filter((event) => event.fixture.id === fixture.id && event.player?.id === stat.playerId && event.type === MatchEventType.RED_CARD).length;
+          const syntheticCards = [
+            ...Array.from({ length: Math.max(0, stat.yellowCards - recordedYellowCards) }, (_, index) => ({ type: MatchEventType.YELLOW_CARD, index })),
+            ...Array.from({ length: Math.max(0, stat.redCards - recordedRedCards) }, (_, index) => ({ type: MatchEventType.RED_CARD, index }))
+          ];
+          return syntheticCards.map((card) => ({
+            id: `stat-${fixture.id}-${stat.playerId}-${card.type}-${card.index}`,
+            teamId: stat.teamId,
+            type: card.type,
+            period: null,
+            minute: null,
+            addedTime: null,
+            notes: 'Recorded in match statistics',
+            createdAt: stat.updatedAt,
+            player: stat.player,
+            fixture: fixtureInfo
+          }));
+        }));
+        const events = [...eventCards, ...statisticCards];
 
         return {
           id: competition.id,
