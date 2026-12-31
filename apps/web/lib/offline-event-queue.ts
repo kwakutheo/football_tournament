@@ -17,6 +17,7 @@ export interface OfflineQueueSummary {
   pending: number;
   failed: number;
   total: number;
+  lastError?: string;
 }
 
 export interface OfflineFlushResult extends OfflineQueueSummary {
@@ -109,8 +110,8 @@ export async function enqueueLiveEvent(record: Omit<QueuedLiveEvent, 'createdAt'
 export async function getOfflineQueueSummary(): Promise<OfflineQueueSummary> {
   const records = await getAllRecords();
   const pending = records.filter((record) => record.status === 'PENDING').length;
-  const failed = records.filter((record) => record.status === 'FAILED').length;
-  return { pending, failed, total: records.length };
+  const failedRecords = records.filter((record) => record.status === 'FAILED');
+  return { pending, failed: failedRecords.length, total: records.length, lastError: failedRecords[failedRecords.length - 1]?.lastError };
 }
 
 export async function flushOfflineEventQueue(authToken?: string | null, authUserId?: string | null): Promise<OfflineFlushResult> {
@@ -134,7 +135,12 @@ export async function flushOfflineEventQueue(authToken?: string | null, authUser
       }
 
       const responseText = await response.text().catch(() => '');
-      const serverMessage = responseText.slice(0, 240) || `Server returned ${response.status}`;
+      let serverMessage = responseText.slice(0, 240) || `Server returned ${response.status}`;
+      try {
+        const payload = JSON.parse(responseText) as { message?: string | string[] };
+        const message = Array.isArray(payload.message) ? payload.message.join(', ') : payload.message;
+        if (message) serverMessage = message.slice(0, 240);
+      } catch { }
       const retryable = response.status === 408 || response.status === 429 || response.status >= 500;
       await putRecord({
         ...record,

@@ -6,6 +6,7 @@ import {
   HttpStatus,
   Logger
 } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import { Request, Response } from 'express';
 
 @Catch()
@@ -19,8 +20,12 @@ export class HttpExceptionFilter implements ExceptionFilter {
     const status = exception instanceof HttpException
       ? exception.getStatus()
       : HttpStatus.INTERNAL_SERVER_ERROR;
+    const schemaMismatch = exception instanceof Prisma.PrismaClientKnownRequestError
+      && (exception.code === 'P2021' || exception.code === 'P2022');
     const exceptionResponse = exception instanceof HttpException
       ? exception.getResponse()
+      : schemaMismatch
+        ? 'The API database schema is out of date. Apply the pending Prisma migrations and redeploy the API.'
       : 'Internal server error';
 
     if (!(exception instanceof HttpException)) {

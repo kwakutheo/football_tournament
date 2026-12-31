@@ -101,6 +101,10 @@ function isBrowserNetworkFailure(error: unknown): boolean {
   return error instanceof TypeError || (error instanceof Error && error.name === 'NetworkError');
 }
 
+function isRetryableServerUnavailable(status: number): boolean {
+  return status === 502 || status === 503 || status === 504;
+}
+
 async function queueLiveEventOrThrow(headers: Headers, path: string, init?: RequestInit): Promise<never> {
   try {
     await enqueueLiveEvent({
@@ -136,7 +140,7 @@ export async function apiRequest<T>(path: string, init?: RequestInit, token?: st
     throw error;
   }
 
-  if (queueable && response.status >= 500) {
+  if (queueable && isRetryableServerUnavailable(response.status)) {
     return queueLiveEventOrThrow(headers, path, init);
   }
 
