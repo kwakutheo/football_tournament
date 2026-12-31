@@ -1,6 +1,6 @@
 'use client';
 
-import { Award, Plus, Trash2, UserPlus, UsersRound } from 'lucide-react';
+import { Award, Pencil, Plus, Trash2, UserPlus, UsersRound } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { apiRequest, getPreferredTournamentId, getStoredAuthToken } from '../../../lib/api-client';
 
@@ -46,6 +46,12 @@ interface BulkPlayerRow {
   isOutsideOtwetiri: boolean;
 }
 
+interface PlayerEditForm {
+  fullName: string;
+  teamId: string;
+  isOutsideOtwetiri: boolean;
+}
+
 interface PlayerStatistic {
   playerId: string;
   player: Player;
@@ -82,6 +88,8 @@ export default function PlayersPage() {
   const [statistics, setStatistics] = useState<PlayerStatistic[]>([]);
   const [awards, setAwards] = useState<Award[]>([]);
   const [selectedTeamId, setSelectedTeamId] = useState('');
+  const [editingRegistrationId, setEditingRegistrationId] = useState('');
+  const [editPlayer, setEditPlayer] = useState<PlayerEditForm>({ fullName: '', teamId: '', isOutsideOtwetiri: false });
   const bulkRowId = useRef(0);
   const createBulkRow = (): BulkPlayerRow => ({
     id: `bulk-player-${bulkRowId.current++}`,
@@ -156,6 +164,7 @@ export default function PlayersPage() {
     if (!token) return;
     setSelectedCompetitionId(competitionId);
     setSelectedTeamId('');
+    setEditingRegistrationId('');
     setBulkRows([createBulkRow()]);
     setMessage('');
     setError('');
@@ -260,6 +269,50 @@ export default function PlayersPage() {
     }
   }
 
+  function startEditing(registration: Registration): void {
+    setEditingRegistrationId(registration.id);
+    setEditPlayer({
+      fullName: registration.player.fullName,
+      teamId: registration.team.id,
+      isOutsideOtwetiri: registration.player.isOutsideOtwetiri
+    });
+    setMessage('');
+    setError('');
+  }
+
+  function cancelEditing(): void {
+    setEditingRegistrationId('');
+    setEditPlayer({ fullName: '', teamId: '', isOutsideOtwetiri: false });
+  }
+
+  async function savePlayerEdit(): Promise<void> {
+    const token = getStoredAuthToken();
+    if (!token || !editingRegistrationId || !editPlayer.teamId || !editPlayer.fullName.trim()) {
+      setError('Enter the player name and select a team before saving.');
+      return;
+    }
+    setBusy(true);
+    setMessage('');
+    setError('');
+    try {
+      await apiRequest(`/player-registrations/${editingRegistrationId}`, {
+        method: 'PATCH',
+        body: JSON.stringify({
+          fullName: editPlayer.fullName.trim().replace(/\s+/g, ' '),
+          teamId: editPlayer.teamId,
+          isOutsideOtwetiri: editPlayer.isOutsideOtwetiri
+        })
+      }, token);
+      cancelEditing();
+      setMessage('Player details updated successfully.');
+      await refresh();
+    } catch (requestError) {
+      setError(requestError instanceof Error ? requestError.message : 'The player details could not be updated.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function decideAward(): Promise<void> {
     const token = getStoredAuthToken();
     if (!token || !selectedCompetitionId || !awardPlayerId || !decisionReason.trim()) return;
@@ -322,7 +375,45 @@ export default function PlayersPage() {
           </div>
           <div className="rounded-2xl border border-slate-200/80 bg-white p-6 shadow-soft"><p className="text-xs font-bold uppercase tracking-[0.16em] text-coral">Eligibility rules</p><h3 className="mt-2 text-xl font-bold text-pitch-950">Registration safeguards</h3><ul className="mt-5 space-y-3 text-sm leading-6 text-slate-500"><li>• A player cannot represent two different suburbs.</li><li>• A Junior player may also play Senior for the same suburb.</li><li>• Outside-player limits are separate for Junior and Senior teams.</li><li>• Deactivation preserves the player’s historical match record.</li></ul></div>
         </section>
-        <section className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-soft sm:p-6"><div className="flex items-end justify-between gap-4 border-b border-slate-100 pb-4 sm:pb-5"><div><p className="text-xs font-bold uppercase tracking-[0.16em] text-coral">{selectedCompetition.code} roster</p><h3 className="mt-2 text-xl font-bold text-pitch-950">Registered players</h3></div><span className="shrink-0 text-sm text-slate-400">{registrations.length} registration{registrations.length === 1 ? '' : 's'}</span></div><div className="mt-5 grid gap-4 md:grid-cols-2">{selectedCompetition.teams.map((team) => <div className="min-w-0 rounded-xl border border-slate-200 p-4" key={team.id}><p className="font-bold text-pitch-950">{team.name}</p><p className="mt-1 text-xs text-slate-400">{team.suburbName}</p><div className="mt-4 space-y-2">{registrations.filter((registration) => registration.team.id === team.id).map((registration) => <div className="flex items-center justify-between gap-3 rounded-lg bg-slate-50 px-3 py-2.5" key={registration.id}><div className="min-w-0 flex-1"><p className={`truncate text-sm font-semibold ${registration.status === 'INACTIVE' ? 'text-slate-400 line-through' : 'text-pitch-950'}`}>{registration.player.fullName}</p><p className="truncate text-[11px] text-slate-400">{registration.player.isOutsideOtwetiri ? 'Outside Otwetiri' : 'Otwetiri player'} · {registration.status.toLowerCase()}</p></div><button className="inline-flex min-h-[36px] shrink-0 items-center rounded-lg px-2 text-xs font-bold text-pitch-700 hover:bg-pitch-50" disabled={busy} onClick={() => void toggleRegistration(registration)} type="button">{registration.status === 'ACTIVE' ? 'Deactivate' : 'Reactivate'}</button></div>)}{registrations.every((registration) => registration.team.id !== team.id) && <p className="text-sm text-slate-400">No players registered yet.</p>}</div></div>)}</div></section>
+        <section className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-soft sm:p-6">
+          <div className="flex items-end justify-between gap-4 border-b border-slate-100 pb-4 sm:pb-5">
+            <div><p className="text-xs font-bold uppercase tracking-[0.16em] text-coral">{selectedCompetition.code} roster</p><h3 className="mt-2 text-xl font-bold text-pitch-950">Registered players</h3></div>
+            <span className="shrink-0 text-sm text-slate-400">{registrations.length} registration{registrations.length === 1 ? '' : 's'}</span>
+          </div>
+          <div className="mt-5 grid gap-4 md:grid-cols-2">
+            {selectedCompetition.teams.map((team) => {
+              const teamRegistrations = registrations.filter((registration) => registration.team.id === team.id);
+              return (
+                <div className="min-w-0 rounded-xl border border-slate-200 p-4" key={team.id}>
+                  <p className="font-bold text-pitch-950">{team.name}</p>
+                  <p className="mt-1 text-xs text-slate-400">{team.suburbName}</p>
+                  <div className="mt-4 space-y-2">
+                    {teamRegistrations.map((registration) => editingRegistrationId === registration.id ? (
+                      <div className="space-y-3 rounded-lg border border-pitch-100 bg-pitch-50/40 p-3" key={registration.id}>
+                        <label className="block text-[10px] font-bold uppercase tracking-[0.12em] text-slate-400">Player name<input className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-medium normal-case tracking-normal text-pitch-950" value={editPlayer.fullName} onChange={(event) => setEditPlayer((current) => ({ ...current, fullName: event.target.value }))} /></label>
+                        <label className="block text-[10px] font-bold uppercase tracking-[0.12em] text-slate-400">Team<select className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-medium normal-case tracking-normal text-pitch-950" value={editPlayer.teamId} onChange={(event) => setEditPlayer((current) => ({ ...current, teamId: event.target.value }))}>{selectedCompetition.teams.map((option) => <option key={option.id} value={option.id}>{option.name} · {option.suburbName}</option>)}</select></label>
+                        <label className="flex items-center gap-2 text-xs font-medium text-slate-600"><input checked={editPlayer.isOutsideOtwetiri} onChange={(event) => setEditPlayer((current) => ({ ...current, isOutsideOtwetiri: event.target.checked }))} type="checkbox" />Player is from outside Otwetiri</label>
+                        <div className="flex flex-wrap gap-2">
+                          <button className="rounded-lg bg-pitch-900 px-3 py-2 text-xs font-bold text-white disabled:opacity-50" disabled={busy} onClick={() => void savePlayerEdit()} type="button">Save changes</button>
+                          <button className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-pitch-900 disabled:opacity-50" disabled={busy} onClick={cancelEditing} type="button">Cancel</button>
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="flex items-center justify-between gap-3 rounded-lg bg-slate-50 px-3 py-2.5" key={registration.id}>
+                        <div className="min-w-0 flex-1"><p className={`truncate text-sm font-semibold ${registration.status === 'INACTIVE' ? 'text-slate-400 line-through' : 'text-pitch-950'}`}>{registration.player.fullName}</p><p className="truncate text-[11px] text-slate-400">{registration.player.isOutsideOtwetiri ? 'Outside Otwetiri' : 'Otwetiri player'} · {registration.status.toLowerCase()}</p></div>
+                        <div className="flex shrink-0 items-center gap-1">
+                          <button aria-label={`Edit ${registration.player.fullName}`} className="inline-flex min-h-[36px] items-center gap-1 rounded-lg px-2 text-xs font-bold text-pitch-700 hover:bg-pitch-100" disabled={busy} onClick={() => startEditing(registration)} type="button"><Pencil size={14} />Edit</button>
+                          <button className="inline-flex min-h-[36px] items-center rounded-lg px-2 text-xs font-bold text-pitch-700 hover:bg-pitch-50" disabled={busy} onClick={() => void toggleRegistration(registration)} type="button">{registration.status === 'ACTIVE' ? 'Deactivate' : 'Reactivate'}</button>
+                        </div>
+                      </div>
+                    ))}
+                    {teamRegistrations.length === 0 && <p className="text-sm text-slate-400">No players registered yet.</p>}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </section>
         <section className="grid gap-6 xl:grid-cols-[1.1fr_0.9fr]">
           <div className="min-w-0 rounded-2xl border border-slate-200/80 bg-white p-4 shadow-soft sm:p-6">
             <div className="flex items-center gap-3 border-b border-slate-100 pb-4 sm:pb-5"><Award className="shrink-0 text-coral" size={20} /><div className="min-w-0"><h3 className="font-bold text-pitch-950">Confirmed player statistics</h3><p className="mt-1 text-xs text-slate-500">Only approved results and confirmed MOTM selections count.</p></div></div>

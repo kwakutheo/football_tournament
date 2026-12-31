@@ -167,44 +167,102 @@ export class PlayersService {
       if (!existing) {
         throw new NotFoundException('Player registration not found');
       }
-      if (existing.status === dto.status) {
+
+      const fullName = dto.fullName === undefined
+        ? existing.player.fullName
+        : dto.fullName.trim().replace(/\s+/g, ' ');
+      if (fullName.length < 2) {
+        throw new BadRequestException('Player name must contain at least 2 characters');
+      }
+
+      const targetStatus = dto.status ?? existing.status;
+      const targetTeamId = dto.teamId ?? existing.teamId;
+      const targetIsOutsideOtwetiri = dto.isOutsideOtwetiri ?? existing.player.isOutsideOtwetiri;
+      const nameChanged = fullName !== existing.player.fullName;
+      const teamChanged = targetTeamId !== existing.teamId;
+      const outsideStatusChanged = targetIsOutsideOtwetiri !== existing.player.isOutsideOtwetiri;
+      const statusChanged = targetStatus !== existing.status;
+      if (!nameChanged && !teamChanged && !outsideStatusChanged && !statusChanged) {
         return existing;
       }
 
-      if (dto.status === 'ACTIVE') {
-        const activeRegistrations = await transaction.playerRegistration.findMany({
-          where: { playerId: existing.playerId, id: { not: registrationId } },
-          include: { team: { select: { suburbName: true } } }
-        });
+      const targetTeam = targetTeamId === existing.teamId
+        ? existing.team
+        : await transaction.team.findUnique({ where: { id: targetTeamId } });
+      if (!targetTeam || targetTeam.competitionId !== existing.competitionId) {
+        throw new BadRequestException('The selected team must belong to this competition');
+      }
+
+      const competitionRegistrations = await transaction.playerRegistration.findMany({
+        where: { competitionId: existing.competitionId, id: { not: registrationId } },
+        include: { player: true }
+      });
+      const duplicateName = competitionRegistrations.find(
+        (registration) => normalizePlayerName(registration.player.fullName) === normalizePlayerName(fullName)
+      );
+      if (duplicateName) {
+        throw new ConflictException(`${fullName} is already registered in this competition`);
+      }
+
+      const activeRegistrations = await transaction.playerRegistration.findMany({
+        where: { playerId: existing.playerId, id: { not: registrationId }, status: 'ACTIVE' },
+        include: { team: { select: { id: true, suburbName: true } } }
+      });
+      if (targetStatus === 'ACTIVE') {
         try {
-          ensureSameSuburb(existing.team.suburbName, activeRegistrations.map((registration) => registration.team));
-          const outsideCount = await transaction.playerRegistration.count({
-            where: {
-              teamId: existing.teamId,
-              status: 'ACTIVE',
-              id: { not: registrationId },
-              player: { isOutsideOtwetiri: true }
-            }
-          });
-          ensureOutsidePlayerLimit(existing.player.isOutsideOtwetiri, outsideCount);
+          ensureSameSuburb(targetTeam.suburbName, activeRegistrations.map((registration) => registration.team));
+          const activeAssignments = [
+            { registrationId, teamId: targetTeam.id },
+            ...activeRegistrations.map((registration) => ({ registrationId: registration.id, teamId: registration.team.id }))
+          ];
+          for (const assignment of activeAssignments) {
+            const outsideCount = await transaction.playerRegistration.count({
+              where: {
+                teamId: assignment.teamId,
+                status: 'ACTIVE',
+                id: { not: assignment.registrationId },
+                player: { isOutsideOtwetiri: true }
+              }
+            });
+            ensureOutsidePlayerLimit(targetIsOutsideOtwetiri, outsideCount);
+          }
         } catch (error) {
           throw new ConflictException(error instanceof Error ? error.message : 'Player eligibility rules failed');
         }
       }
 
+      if (nameChanged || outsideStatusChanged) {
+        await transaction.player.update({
+          where: { id: existing.playerId },
+          data: { fullName, isOutsideOtwetiri: targetIsOutsideOtwetiri }
+        });
+      }
+
       const updated = await transaction.playerRegistration.update({
         where: { id: registrationId },
-        data: { status: dto.status },
+        data: { status: targetStatus, teamId: targetTeam.id },
         include: registrationInclude
       });
       await transaction.auditLog.create({
         data: {
           userId,
-          action: dto.status === 'ACTIVE' ? 'PLAYER_REGISTERED' : 'PLAYER_REGISTRATION_DEACTIVATED',
+          action: nameChanged || teamChanged || outsideStatusChanged
+            ? 'PLAYER_REGISTRATION_UPDATED'
+            : targetStatus === 'ACTIVE' ? 'PLAYER_REGISTERED' : 'PLAYER_REGISTRATION_DEACTIVATED',
           entityType: 'PLAYER_REGISTRATION',
           entityId: registrationId,
-          oldValues: { status: existing.status },
-          newValues: { status: updated.status }
+          oldValues: {
+            fullName: existing.player.fullName,
+            isOutsideOtwetiri: existing.player.isOutsideOtwetiri,
+            teamId: existing.teamId,
+            status: existing.status
+          },
+          newValues: {
+            fullName,
+            isOutsideOtwetiri: targetIsOutsideOtwetiri,
+            teamId: targetTeam.id,
+            status: updated.status
+          }
         }
       });
       return updated;
