@@ -3,13 +3,15 @@ import { PrismaService } from '../database/prisma.service';
 import { ApprovedMatchInput, calculateStandings } from '../standings/standings.rules';
 import { PlayerStatisticsService } from '../players/player-statistics.service';
 import { FriendlyMatchesService } from '../friendly-matches/friendly-matches.service';
+import { ReportsService } from '../reports/reports.service';
 
 @Injectable()
 export class PublicService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly playerStatisticsService: PlayerStatisticsService,
-    private readonly friendlyMatchesService: FriendlyMatchesService
+    private readonly friendlyMatchesService: FriendlyMatchesService,
+    private readonly reportsService: ReportsService
   ) {}
 
   findTournaments() {
@@ -333,6 +335,10 @@ export class PublicService {
         notes: event.notes
       }))
     }));
+  }
+
+  discipline(tournamentId: string) {
+    return this.reportsService.discipline(tournamentId, true);
   }
 
   async publicFixturesCsv(tournamentId: string): Promise<string> {

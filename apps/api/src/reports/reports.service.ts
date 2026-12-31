@@ -1,4 +1,5 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
+import { MatchEventType } from '@prisma/client';
 import PDFDocument from 'pdfkit';
 import { PrismaService } from '../database/prisma.service';
 import { ApprovedMatchInput, calculateStandings } from '../standings/standings.rules';
@@ -85,6 +86,106 @@ export class ReportsService {
       })),
       totalResults: results.length,
       approvedResults: results.filter((result) => result.resultStatus === 'APPROVED').length
+    };
+  }
+
+  async discipline(tournamentId?: string, publishedOnly = false) {
+    const tournament = await this.prisma.tournament.findFirst({
+      where: tournamentId ? { id: tournamentId } : undefined,
+      orderBy: { createdAt: 'desc' },
+      select: {
+        id: true,
+        name: true,
+        seasonLabel: true,
+        competitions: {
+          orderBy: { code: 'asc' },
+          select: {
+            id: true,
+            code: true,
+            name: true,
+            teams: { orderBy: { name: 'asc' }, select: { id: true, name: true, suburbName: true } },
+            fixtures: {
+              where: publishedOnly ? { isPublished: true, result: { status: 'APPROVED' } } : undefined,
+              orderBy: { matchNumber: 'asc' },
+              select: {
+                id: true,
+                matchNumber: true,
+                matchDate: true,
+                status: true,
+                isPublished: true,
+                homeTeam: { select: { name: true } },
+                awayTeam: { select: { name: true } },
+                result: { select: { status: true } },
+                events: {
+                  where: { type: { in: [MatchEventType.YELLOW_CARD, MatchEventType.RED_CARD] } },
+                  orderBy: [{ period: 'asc' }, { minute: 'asc' }, { addedTime: 'asc' }, { createdAt: 'asc' }],
+                  select: {
+                    id: true,
+                    teamId: true,
+                    type: true,
+                    period: true,
+                    minute: true,
+                    addedTime: true,
+                    notes: true,
+                    createdAt: true,
+                    player: { select: { id: true, fullName: true } }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    });
+    if (!tournament) throw new NotFoundException('Tournament not found');
+
+    return {
+      tournament: { id: tournament.id, name: tournament.name, seasonLabel: tournament.seasonLabel },
+      divisions: tournament.competitions.map((competition) => {
+        const events = competition.fixtures.flatMap((fixture) => fixture.events.map((event) => ({
+          ...event,
+          fixture: {
+            id: fixture.id,
+            matchNumber: fixture.matchNumber,
+            matchDate: fixture.matchDate,
+            status: fixture.status,
+            isPublished: fixture.isPublished,
+            resultStatus: fixture.result?.status ?? null,
+            homeTeam: fixture.homeTeam.name,
+            awayTeam: fixture.awayTeam.name
+          }
+        })));
+
+        return {
+          id: competition.id,
+          code: competition.code,
+          name: competition.name,
+          teams: competition.teams.map((team) => {
+            const teamEvents = events.filter((event) => event.teamId === team.id);
+            const players = new Map<string, {
+              id: string;
+              fullName: string;
+              yellowCards: number;
+              redCards: number;
+              events: typeof teamEvents;
+            }>();
+            teamEvents.forEach((event) => {
+              const playerId = event.player?.id ?? `unknown-${event.id}`;
+              const player = players.get(playerId) ?? { id: event.player?.id ?? '', fullName: event.player?.fullName ?? 'Unknown player', yellowCards: 0, redCards: 0, events: [] };
+              if (event.type === MatchEventType.YELLOW_CARD) player.yellowCards += 1;
+              if (event.type === MatchEventType.RED_CARD) player.redCards += 1;
+              player.events.push(event);
+              players.set(playerId, player);
+            });
+            return {
+              ...team,
+              yellowCards: teamEvents.filter((event) => event.type === MatchEventType.YELLOW_CARD).length,
+              redCards: teamEvents.filter((event) => event.type === MatchEventType.RED_CARD).length,
+              players: Array.from(players.values()).sort((left, right) => left.fullName.localeCompare(right.fullName))
+            };
+          })
+        };
+      })
     };
   }
 

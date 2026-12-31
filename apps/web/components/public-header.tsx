@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import { MoreHorizontal, Trophy } from 'lucide-react';
 
-type PublicSection = 'home' | 'live' | 'reports';
+type PublicSection = 'home' | 'live' | 'reports' | 'discipline';
 
 interface PublicHeaderProps {
   current?: PublicSection;
@@ -24,6 +24,7 @@ export function PublicHeader({ current = 'home' }: PublicHeaderProps) {
             <div className="absolute right-0 z-20 mt-2 w-44 rounded-xl border border-pitch-900/10 bg-white p-1.5 shadow-lg" role="menu">
               <Link className={`flex min-h-[40px] items-center rounded-lg px-3 text-sm font-semibold transition ${current === 'live' ? 'bg-coral/15 text-pitch-950' : 'text-pitch-700 hover:bg-pitch-50'}`} href="/public/live" role="menuitem">Live</Link>
               <Link className={`flex min-h-[40px] items-center rounded-lg px-3 text-sm font-semibold transition ${current === 'reports' ? 'bg-pitch-50 text-pitch-950' : 'text-pitch-700 hover:bg-pitch-50'}`} href="/public/reports" role="menuitem">Results</Link>
+              <Link className={`flex min-h-[40px] items-center rounded-lg px-3 text-sm font-semibold transition ${current === 'discipline' ? 'bg-pitch-50 text-pitch-950' : 'text-pitch-700 hover:bg-pitch-50'}`} href="/public/discipline" role="menuitem">Discipline</Link>
               <Link className="flex min-h-[40px] items-center rounded-lg px-3 text-sm font-semibold text-pitch-950 transition hover:bg-pitch-50" href="/admin" role="menuitem">Admin</Link>
             </div>
           </details>

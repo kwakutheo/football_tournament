@@ -10,6 +10,7 @@ import {
   Radio,
   Settings2,
   ShieldCheck,
+  ShieldAlert,
   UsersRound,
   type LucideIcon
 } from 'lucide-react';
@@ -28,6 +29,7 @@ export const workspaceNavigation: AdminNavItem[] = [
   { label: 'Fixtures', icon: CalendarDays, href: '/admin/fixtures' },
   { label: 'Match results', icon: ClipboardCheck, href: '/admin/results' },
   { label: 'Match statistics', icon: Activity, href: '/admin/match-statistics' },
+  { label: 'Discipline', icon: ShieldAlert, href: '/admin/discipline' },
   { label: 'Players', icon: UsersRound, href: '/admin/players' },
   { label: 'League tables', icon: BarChart3, href: '/admin/standings' },
   { label: 'Reports', icon: FileBarChart, href: '/admin/reports' },

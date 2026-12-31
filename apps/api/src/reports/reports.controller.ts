@@ -1,7 +1,7 @@
 import { Controller, Get, Query, Res, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { Response } from 'express';
-import { administratorRoles } from '../auth/roles.constants';
+import { administratorRoles, resultEntryRoles } from '../auth/roles.constants';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { Roles } from '../auth/roles.decorator';
 import { RolesGuard } from '../auth/roles.guard';
@@ -26,6 +26,10 @@ export class ReportsController {
 
   @Get('statistics')
   statistics(@Query('tournamentId') tournamentId?: string) { return this.reportsService.tournamentStatistics(tournamentId); }
+
+  @Get('discipline')
+  @Roles(...resultEntryRoles)
+  discipline(@Query('tournamentId') tournamentId?: string) { return this.reportsService.discipline(tournamentId); }
 
   @Get('fixtures/export')
   async exportFixtures(@Query('tournamentId') tournamentId: string | undefined, @Res({ passthrough: true }) response: Response) {
