@@ -117,16 +117,45 @@ export class PlayersService {
         if (row.isOutsideOtwetiri) outsideCounts.set(row.teamId, currentCount + 1);
       }
 
-      const teamsById = new Map(teams.map((team) => [team.id, team]));
-      const registrations = [];
-      for (const row of rows) {
-        const player = await transaction.player.create({
-          data: { fullName: row.fullName, isOutsideOtwetiri: row.isOutsideOtwetiri }
-        });
-        registrations.push(await this.registerInTransaction(transaction, teamsById.get(row.teamId)!, player.id, userId));
-      }
-      return registrations;
-    });
+      const createdPlayers = await transaction.player.createManyAndReturn({
+        data: rows.map((row) => ({
+          fullName: row.fullName,
+          isOutsideOtwetiri: row.isOutsideOtwetiri
+        })),
+        select: { id: true, fullName: true }
+      });
+      const playersByName = new Map(createdPlayers.map((player) => [normalizePlayerName(player.fullName), player]));
+      const registrationData = rows.map((row) => ({
+        playerId: playersByName.get(normalizePlayerName(row.fullName))!.id,
+        teamId: row.teamId,
+        competitionId,
+        registeredById: userId
+      }));
+      const registrationDataByPlayerId = new Map(registrationData.map((registration) => [registration.playerId, registration]));
+      const createdRegistrations = await transaction.playerRegistration.createManyAndReturn({
+        data: registrationData,
+        select: { id: true, playerId: true }
+      });
+      await transaction.auditLog.createMany({
+        data: createdRegistrations.map((registration) => ({
+          userId,
+          action: 'PLAYER_REGISTERED',
+          entityType: 'PLAYER_REGISTRATION',
+          entityId: registration.id,
+          newValues: {
+            playerId: registration.playerId,
+            teamId: registrationDataByPlayerId.get(registration.playerId)!.teamId,
+            competitionId
+          }
+        }))
+      });
+
+      const registrationsById = new Map((await transaction.playerRegistration.findMany({
+        where: { id: { in: createdRegistrations.map((registration) => registration.id) } },
+        include: registrationInclude
+      })).map((registration) => [registration.id, registration]));
+      return createdRegistrations.map((registration) => registrationsById.get(registration.id)!);
+    }, { maxWait: 10_000, timeout: 30_000 });
   }
 
   async updateRegistration(registrationId: string, dto: UpdatePlayerRegistrationDto, userId: string) {
