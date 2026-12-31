@@ -84,17 +84,6 @@ function notifyQueueUpdated(): void {
   if (isBrowser()) window.dispatchEvent(new Event(queueUpdatedEvent));
 }
 
-async function registerBackgroundSync(): Promise<void> {
-  if (!isBrowser() || !('serviceWorker' in navigator)) return;
-  try {
-    const registration = await navigator.serviceWorker.ready;
-    const syncRegistration = registration as ServiceWorkerRegistration & { sync?: { register: (tag: string) => Promise<void> } };
-    await syncRegistration.sync?.register('otwetiri-live-event-sync');
-  } catch {
-    // The page-level online retry remains available when Background Sync is unsupported.
-  }
-}
-
 export function createIdempotencyKey(): string {
   if (typeof crypto !== 'undefined' && 'randomUUID' in crypto) return crypto.randomUUID();
   return `${Date.now()}-${Math.random().toString(36).slice(2)}`;
@@ -104,7 +93,6 @@ export async function enqueueLiveEvent(record: Omit<QueuedLiveEvent, 'createdAt'
   if (!isBrowser()) throw new Error('Offline event queue is only available in a browser');
   await putRecord({ ...record, createdAt: new Date().toISOString(), attempts: 0, status: 'PENDING' });
   notifyQueueUpdated();
-  void registerBackgroundSync();
 }
 
 export async function getOfflineQueueSummary(): Promise<OfflineQueueSummary> {
@@ -116,6 +104,7 @@ export async function getOfflineQueueSummary(): Promise<OfflineQueueSummary> {
 
 export async function flushOfflineEventQueue(authToken?: string | null, authUserId?: string | null): Promise<OfflineFlushResult> {
   if (!isBrowser() || !navigator.onLine) return { ...(await getOfflineQueueSummary()), synced: 0 };
+  if (!authToken) return { ...(await getOfflineQueueSummary()), synced: 0 };
   const records = (await getAllRecords()).filter((record) => record.status === 'PENDING');
   let synced = 0;
 
@@ -125,7 +114,9 @@ export async function flushOfflineEventQueue(authToken?: string | null, authUser
       continue;
     }
     const requestHeaders = { ...record.headers };
-    if (authToken && (!record.authUserId || record.authUserId === authUserId)) requestHeaders.Authorization = `Bearer ${authToken}`;
+    delete requestHeaders.Authorization;
+    delete requestHeaders.authorization;
+    requestHeaders.Authorization = `Bearer ${authToken}`;
     try {
       const response = await fetch(record.url, { method: record.method, headers: requestHeaders, body: record.body });
       if (response.ok) {

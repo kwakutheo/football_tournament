@@ -107,11 +107,13 @@ function isRetryableServerUnavailable(status: number): boolean {
 
 async function queueLiveEventOrThrow(headers: Headers, path: string, init?: RequestInit): Promise<never> {
   try {
+    const queueHeaders = Object.fromEntries(headers.entries());
+    delete queueHeaders.authorization;
     await enqueueLiveEvent({
       id: headers.get('Idempotency-Key')!,
       url: `${getApiBaseUrl()}${path}`,
       method: 'POST',
-      headers: Object.fromEntries(headers.entries()),
+      headers: queueHeaders,
       authUserId: getStoredAuthUser()?.sub,
       body: typeof init?.body === 'string' ? init.body : ''
     });
