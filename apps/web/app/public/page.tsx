@@ -150,7 +150,176 @@ export default function PublicCompetitionPage() {
     return () => { active = false; window.clearInterval(timer); };
   }, [tournament?.id]);
 
-  if (loading) return <main className="min-h-screen bg-sand p-8 text-center text-sm text-slate-500">Loading tournament information…</main>;
+  if (loading) {
+    return (
+      <main aria-busy="true" aria-label="Loading tournament information" className="min-h-screen bg-sand pb-12 text-pitch-950 sm:pb-16">
+        <PublicHeader />
+        <span className="sr-only">Loading tournament information…</span>
+        <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+          <section className="mt-3 overflow-hidden rounded-[1.75rem] bg-pitch-900 text-white shadow-xl shadow-pitch-900/15 sm:mt-8 sm:rounded-[2rem]">
+            <div className="grid gap-4 p-4 sm:gap-8 sm:p-8 lg:grid-cols-[1.15fr_.85fr] lg:items-center lg:p-10">
+              <div className="min-w-0 animate-pulse">
+                <div className="h-7 w-56 rounded-full bg-white/15" />
+                <div className="mt-5 hidden h-9 w-4/5 rounded-xl bg-white/15 sm:block lg:h-10" />
+              </div>
+              <div className="animate-pulse rounded-2xl border border-white/10 bg-white/10 p-3 sm:p-5">
+                <div className="flex items-center justify-between gap-3">
+                  <div className="h-3.5 w-24 rounded bg-white/20" />
+                  <div className="h-3.5 w-16 rounded bg-white/15" />
+                </div>
+                <div className="mt-5 grid grid-cols-[1fr_auto_1fr] items-center gap-3">
+                  <div className="mx-auto h-4 w-20 rounded bg-white/15 sm:w-28" />
+                  <div className="h-10 w-16 rounded-lg bg-white/20" />
+                  <div className="mx-auto h-4 w-20 rounded bg-white/15 sm:w-28" />
+                </div>
+                <div className="mt-5 h-3.5 w-24 rounded bg-white/15" />
+              </div>
+            </div>
+          </section>
+
+          <section className="mt-5 grid grid-cols-2 gap-3 sm:mt-6 sm:grid-cols-4 sm:gap-4" aria-label="Quick links">
+            <a className="group flex items-center gap-3 rounded-2xl border border-pitch-900/10 bg-white px-4 py-3 shadow-soft sm:px-5 sm:py-3.5" href="#tables"><Trophy className="shrink-0 text-coral" size={20} /><p className="text-sm font-bold sm:text-base">League table</p></a>
+            <a className="group flex items-center gap-3 rounded-2xl border border-pitch-900/10 bg-white px-4 py-3 shadow-soft sm:px-5 sm:py-3.5" href="#matches"><CalendarDays className="shrink-0 text-coral" size={20} /><p className="text-sm font-bold sm:text-base">Matches</p></a>
+            <a className="group flex items-center gap-3 rounded-2xl border border-pitch-900/10 bg-white px-4 py-3 shadow-soft sm:px-5 sm:py-3.5" href="#live"><Radio className="shrink-0 text-coral" size={20} /><p className="text-sm font-bold sm:text-base">Live scores</p></a>
+            <a className="group flex items-center gap-3 rounded-2xl border border-pitch-900/10 bg-white px-4 py-3 shadow-soft sm:px-5 sm:py-3.5" href="#players"><Medal className="shrink-0 text-coral" size={20} /><p className="text-sm font-bold sm:text-base">Top players</p></a>
+          </section>
+
+          <section className="mt-8 sm:mt-10">
+            <div className="flex w-full animate-pulse gap-2 rounded-xl border border-pitch-900/10 bg-white p-1.5 shadow-sm sm:w-fit">
+              <div className="h-[42px] flex-1 rounded-lg bg-pitch-900/15 sm:w-36 sm:flex-none" />
+              <div className="h-[42px] flex-1 rounded-lg bg-slate-100 sm:w-36 sm:flex-none" />
+              <div className="h-[42px] flex-1 rounded-lg bg-slate-100 sm:w-36 sm:flex-none" />
+            </div>
+          </section>
+
+          <section className="mt-5" id="tables">
+            <div className="min-w-0 animate-pulse rounded-2xl border border-pitch-900/10 bg-white p-4 shadow-soft sm:p-6">
+              <div className="flex items-end justify-between gap-3 border-b border-slate-100 pb-4">
+                <div className="space-y-2">
+                  <div className="h-3 w-28 rounded bg-slate-200" />
+                  <div className="h-6 w-36 rounded-lg bg-slate-200 sm:h-7" />
+                </div>
+                <div className="h-4 w-24 rounded bg-slate-100" />
+              </div>
+              <div className="mt-4 space-y-2.5">
+                {[0, 1, 2, 3].map((row) => (
+                  <div className="flex items-center gap-3 rounded-xl bg-slate-50 px-3 py-3" key={row}>
+                    <div className="h-7 w-7 shrink-0 rounded-lg bg-pitch-100" />
+                    <div className="min-w-0 flex-1 space-y-1.5">
+                      <div className="h-3.5 w-32 rounded bg-slate-200 sm:w-48" />
+                      <div className="h-2.5 w-20 rounded bg-slate-200/70" />
+                    </div>
+                    <div className="h-5 w-7 shrink-0 rounded bg-pitch-100" />
+                    <div className="hidden h-3.5 w-44 rounded bg-slate-200/70 sm:block" />
+                    <div className="h-3.5 w-16 rounded bg-slate-200/70 sm:hidden" />
+                  </div>
+                ))}
+              </div>
+            </div>
+          </section>
+
+          <section className="mt-5 grid gap-5 lg:grid-cols-[1.1fr_.9fr]" id="matches">
+            <div className="min-w-0 animate-pulse rounded-2xl border border-pitch-900/10 bg-white p-4 shadow-soft sm:p-6">
+              <div className="flex items-end justify-between gap-3 border-b border-slate-100 pb-4">
+                <div className="space-y-2">
+                  <div className="h-3 w-28 rounded bg-slate-200" />
+                  <div className="h-6 w-28 rounded-lg bg-slate-200 sm:h-7" />
+                </div>
+                <div className="h-4 w-16 rounded bg-slate-100" />
+              </div>
+              <div className="mt-4 space-y-3">
+                {[0, 1, 2].map((card) => (
+                  <div className="rounded-xl border border-slate-100 p-4" key={card}>
+                    <div className="flex items-center justify-between gap-3">
+                      <div className="h-3 w-20 rounded bg-slate-200" />
+                      <div className="h-3 w-24 rounded bg-slate-100" />
+                    </div>
+                    <div className="mt-3.5 grid grid-cols-[1fr_auto_1fr] items-center gap-3">
+                      <div className="h-4 w-24 rounded bg-slate-200 sm:w-36" />
+                      <div className="h-8 w-14 rounded-lg bg-slate-100" />
+                      <div className="ml-auto h-4 w-24 rounded bg-slate-200 sm:w-36" />
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <div className="min-w-0 space-y-5">
+              <div className="animate-pulse rounded-2xl bg-coral p-4 sm:p-5">
+                <div className="h-5 w-5 rounded bg-pitch-950/20" />
+                <div className="mt-4 h-3 w-28 rounded bg-pitch-950/15" />
+                <div className="mt-2 h-6 w-44 rounded-lg bg-pitch-950/20" />
+                <div className="mt-4 space-y-3">
+                  {[0, 1, 2].map((stat) => (
+                    <div className="rounded-xl bg-white/55 p-3.5 sm:p-4" key={stat}>
+                      <div className="h-7 w-10 rounded bg-pitch-950/15" />
+                      <div className="mt-2 h-3.5 w-32 rounded bg-pitch-950/10" />
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              <div className="animate-pulse rounded-2xl bg-pitch-900 p-4 shadow-soft sm:p-5" id="live">
+                <div className="flex items-center justify-between gap-3 border-b border-white/10 pb-4">
+                  <div className="space-y-2">
+                    <div className="h-3 w-20 rounded bg-white/15" />
+                    <div className="h-6 w-44 rounded-lg bg-white/20" />
+                  </div>
+                  <div className="h-5 w-5 rounded bg-white/15" />
+                </div>
+                <div className="mt-4 rounded-xl bg-white/10 p-4">
+                  <div className="h-3 w-24 rounded bg-white/20" />
+                  <div className="mt-3.5 grid grid-cols-[1fr_auto_1fr] items-center gap-3">
+                    <div className="h-4 w-24 rounded bg-white/15" />
+                    <div className="h-9 w-16 rounded-lg bg-white/20" />
+                    <div className="ml-auto h-4 w-24 rounded bg-white/15" />
+                  </div>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <section className="mt-5 grid gap-5 lg:grid-cols-2" id="players">
+            <div className="min-w-0 animate-pulse rounded-2xl bg-pitch-900 p-5 sm:p-6">
+              <div className="space-y-2">
+                <div className="h-3 w-20 rounded bg-white/15" />
+                <div className="h-6 w-48 rounded-lg bg-white/20" />
+              </div>
+              <div className="mt-5 space-y-3">
+                {[0, 1, 2].map((item) => (
+                  <div className="flex items-center gap-3 rounded-xl bg-white/10 p-3.5" key={item}>
+                    <div className="h-7 w-7 shrink-0 rounded-lg bg-white/20" />
+                    <div className="flex-1 space-y-1.5">
+                      <div className="h-3.5 w-32 rounded bg-white/20" />
+                      <div className="h-2.5 w-20 rounded bg-white/15" />
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+            <div className="min-w-0 animate-pulse rounded-2xl bg-coral p-5 sm:p-6">
+              <div className="space-y-2">
+                <div className="h-3 w-28 rounded bg-pitch-950/15" />
+                <div className="h-6 w-36 rounded-lg bg-pitch-950/20" />
+              </div>
+              <div className="mt-5 space-y-3">
+                {[0, 1, 2].map((item) => (
+                  <div className="flex items-center gap-3 rounded-xl bg-white/55 p-3.5" key={item}>
+                    <div className="h-7 w-7 shrink-0 rounded-lg bg-pitch-950/15" />
+                    <div className="flex-1 space-y-1.5">
+                      <div className="h-3.5 w-32 rounded bg-pitch-950/15" />
+                      <div className="h-2.5 w-24 rounded bg-pitch-950/10" />
+                    </div>
+                    <div className="h-5 w-12 rounded bg-pitch-950/15" />
+                  </div>
+                ))}
+              </div>
+            </div>
+          </section>
+        </div>
+      </main>
+    );
+  }
   if (error) return <main className="min-h-screen bg-sand p-8 text-center text-sm text-red-700">{error}</main>;
   if (!tournament) return <main className="min-h-screen bg-sand p-8 text-center text-sm text-slate-500">Tournament information will appear here once it is published.</main>;
 
