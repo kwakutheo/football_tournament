@@ -5,6 +5,11 @@ import { PrismaService } from '../database/prisma.service';
 import { ApprovedMatchInput, calculateStandings } from '../standings/standings.rules';
 
 type PdfTableRow = string[];
+interface PdfTableSection {
+  heading: string;
+  rows: PdfTableRow[];
+  emptyMessage: string;
+}
 
 @Injectable()
 export class ReportsService {
@@ -232,75 +237,102 @@ export class ReportsService {
   }
 
   async fixturesPdf(tournamentId?: string): Promise<Buffer> {
-    const [title, rows] = await Promise.all([this.tournamentTitle(tournamentId), this.fixtures(tournamentId)]);
+    const tournament = await this.loadTournament(tournamentId);
+    const title = this.formatTournamentTitle(tournament);
+    const sections: PdfTableSection[] = tournament.competitions.map((competition) => ({
+      heading: `${competition.name} (${competition.code})`,
+      emptyMessage: 'No fixtures generated for this division yet.',
+      rows: competition.fixtures.map((fixture) => [
+        String(fixture.matchNumber),
+        this.formatDate(fixture.matchDate),
+        fixture.kickOffTime || 'TBA',
+        fixture.venue || 'TBA',
+        fixture.status.replaceAll('_', ' '),
+        fixture.homeTeam.name,
+        fixture.awayTeam.name
+      ])
+    }));
     return this.createPdf(
       `${title} · Fixtures`,
-      'Official fixture schedule',
-      ['Division', 'Match', 'Date', 'Kick-off', 'Venue', 'Status', 'Home team', 'Away team'],
-      rows.map((row) => [
-        row.competition,
-        String(row.matchNumber),
-        this.formatDate(row.matchDate),
-        row.kickOffTime || 'TBA',
-        row.venue || 'TBA',
-        row.status.replaceAll('_', ' '),
-        row.homeTeam,
-        row.awayTeam
-      ]),
-      [1.1, 0.45, 0.85, 0.7, 1.1, 0.9, 1.4, 1.4]
+      'Official fixture schedule by division',
+      ['Match', 'Date', 'Kick-off', 'Venue', 'Status', 'Home team', 'Away team'],
+      sections,
+      [0.55, 0.9, 0.75, 1.35, 0.95, 1.65, 1.65]
     );
   }
 
   async resultsPdf(tournamentId?: string): Promise<Buffer> {
-    const [title, rows] = await Promise.all([this.tournamentTitle(tournamentId), this.results(tournamentId)]);
+    const tournament = await this.loadTournament(tournamentId);
+    const title = this.formatTournamentTitle(tournament);
+    const sections: PdfTableSection[] = tournament.competitions.map((competition) => ({
+      heading: `${competition.name} (${competition.code})`,
+      emptyMessage: 'No match results recorded for this division yet.',
+      rows: competition.fixtures
+        .filter((fixture) => fixture.result)
+        .map((fixture) => [
+          String(fixture.matchNumber),
+          fixture.homeTeam.name,
+          fixture.result!.homeGoals === null || fixture.result!.awayGoals === null
+            ? '—'
+            : `${fixture.result!.homeGoals} – ${fixture.result!.awayGoals}`,
+          fixture.awayTeam.name,
+          String(fixture.result!.status).replaceAll('_', ' '),
+          fixture.result!.referee || 'Not recorded'
+        ])
+    }));
     return this.createPdf(
       `${title} · Results`,
-      'Match results and approval status',
-      ['Division', 'Match', 'Home team', 'Score', 'Away team', 'Status', 'Referee'],
-      rows.map((row) => [
-        row.competition,
-        String(row.matchNumber),
-        row.homeTeam,
-        row.homeGoals === null || row.awayGoals === null ? '—' : `${row.homeGoals} – ${row.awayGoals}`,
-        row.awayTeam,
-        String(row.resultStatus).replaceAll('_', ' '),
-        row.referee || 'Not recorded'
-      ]),
-      [1.1, 0.45, 1.65, 0.7, 1.65, 0.9, 1.45]
+      'Match results and approval status by division',
+      ['Match', 'Home team', 'Score', 'Away team', 'Status', 'Referee'],
+      sections,
+      [0.55, 1.9, 0.75, 1.9, 1.0, 1.6]
     );
   }
 
   async standingsPdf(tournamentId?: string): Promise<Buffer> {
-    const [title, reports] = await Promise.all([this.tournamentTitle(tournamentId), this.standings(tournamentId)]);
-    const rows = reports.flatMap((report) => report.standings.map((standing) => [
-      report.competition,
-      String(standing.rank),
-      standing.teamName,
-      String(standing.played),
-      String(standing.wins),
-      String(standing.draws),
-      String(standing.losses),
-      String(standing.goalsFor),
-      String(standing.goalsAgainst),
-      standing.goalDifference > 0 ? `+${standing.goalDifference}` : String(standing.goalDifference),
-      String(standing.points)
-    ]));
+    const tournament = await this.loadTournament(tournamentId);
+    const title = this.formatTournamentTitle(tournament);
+    const sections: PdfTableSection[] = tournament.competitions.map((competition) => {
+      const approvedMatches: ApprovedMatchInput[] = competition.fixtures.flatMap((fixture) => {
+        const result = fixture.result;
+        if (result?.status !== 'APPROVED' || result.homeGoals === null || result.awayGoals === null) return [];
+        return { homeTeamId: fixture.homeTeamId, awayTeamId: fixture.awayTeamId, homeGoals: result.homeGoals, awayGoals: result.awayGoals };
+      });
+      const standings = calculateStandings(
+        competition.teams,
+        approvedMatches,
+        competition.tieBreakerRulings.map((ruling) => ({
+          position: ruling.position,
+          teamIds: ruling.entries.map(({ teamId }) => teamId)
+        }))
+      );
+      return {
+        heading: `${competition.name} (${competition.code})`,
+        emptyMessage: 'No teams configured for this division yet.',
+        rows: standings.map((standing) => [
+          String(standing.rank),
+          standing.teamName,
+          String(standing.played),
+          String(standing.wins),
+          String(standing.draws),
+          String(standing.losses),
+          String(standing.goalsFor),
+          String(standing.goalsAgainst),
+          standing.goalDifference > 0 ? `+${standing.goalDifference}` : String(standing.goalDifference),
+          String(standing.points)
+        ])
+      };
+    });
     return this.createPdf(
       `${title} · League tables`,
-      'Official standings calculated from approved results',
-      ['Division', 'Pos', 'Team', 'P', 'W', 'D', 'L', 'GF', 'GA', 'GD', 'Pts'],
-      rows,
-      [0.9, 0.45, 2.3, 0.45, 0.45, 0.45, 0.45, 0.55, 0.55, 0.6, 0.65]
+      'Official standings calculated from approved results by division',
+      ['Pos', 'Team', 'P', 'W', 'D', 'L', 'GF', 'GA', 'GD', 'Pts'],
+      sections,
+      [0.5, 2.7, 0.45, 0.45, 0.45, 0.45, 0.55, 0.55, 0.6, 0.65]
     );
   }
 
-  private async tournamentTitle(tournamentId?: string): Promise<string> {
-    const tournament = await this.prisma.tournament.findFirst({
-      where: tournamentId ? { id: tournamentId } : undefined,
-      orderBy: { createdAt: 'desc' },
-      select: { name: true, seasonLabel: true }
-    });
-    if (!tournament) throw new NotFoundException('Tournament not found');
+  private formatTournamentTitle(tournament: { name: string; seasonLabel: string | null }): string {
     return tournament.seasonLabel ? `${tournament.name} · ${tournament.seasonLabel}` : tournament.name;
   }
 
@@ -309,13 +341,16 @@ export class ReportsService {
     return new Intl.DateTimeFormat('en-GB', { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'UTC' }).format(value);
   }
 
-  private createPdf(title: string, subtitle: string, headers: string[], rows: PdfTableRow[], columnWeights: number[]): Promise<Buffer> {
+  private createPdf(title: string, subtitle: string, headers: string[], sections: PdfTableSection[], columnWeights: number[]): Promise<Buffer> {
     return new Promise((resolve, reject) => {
       const document = new PDFDocument({ size: 'A4', layout: 'landscape', margin: 36, bufferPages: true });
       const chunks: Buffer[] = [];
-      const pageWidth = document.page.width - document.page.margins.left - document.page.margins.right;
+      const leftMargin = document.page.margins.left;
+      const pageWidth = document.page.width - leftMargin - document.page.margins.right;
       const pageBottom = document.page.height - document.page.margins.bottom;
       const rowHeight = 24;
+      const headingHeight = 22;
+      const sectionGap = 20;
       const totalWeight = columnWeights.reduce((sum, weight) => sum + weight, 0);
       const columnWidths = columnWeights.map((weight) => pageWidth * weight / totalWeight);
       let cursorY = 0;
@@ -325,15 +360,25 @@ export class ReportsService {
       document.on('end', () => resolve(Buffer.concat(chunks)));
 
       const drawTitle = (): void => {
-        document.fillColor('#07352c').font('Helvetica-Bold').fontSize(20).text(title, document.page.margins.left, document.page.margins.top);
+        document.fillColor('#07352c').font('Helvetica-Bold').fontSize(20).text(title, leftMargin, document.page.margins.top);
         cursorY = document.page.margins.top + 30;
-        document.fillColor('#64748b').font('Helvetica').fontSize(9).text(subtitle, document.page.margins.left, cursorY);
-        cursorY += 24;
+        document.fillColor('#64748b').font('Helvetica').fontSize(9).text(subtitle, leftMargin, cursorY);
+        cursorY += 22;
+      };
+
+      const drawSectionHeading = (heading: string, continued = false): void => {
+        document.save().fillColor('#ff7f5c').rect(leftMargin, cursorY + 2, 4, 13).fill().restore();
+        document
+          .fillColor('#07352c')
+          .font('Helvetica-Bold')
+          .fontSize(12)
+          .text(continued ? `${heading} (continued)` : heading, leftMargin + 10, cursorY + 2);
+        cursorY += headingHeight;
       };
 
       const drawTableHeader = (): void => {
-        document.save().fillColor('#07352c').roundedRect(document.page.margins.left, cursorY, pageWidth, rowHeight, 4).fill().restore();
-        let cursorX = document.page.margins.left;
+        document.save().fillColor('#07352c').roundedRect(leftMargin, cursorY, pageWidth, rowHeight, 4).fill().restore();
+        let cursorX = leftMargin;
         headers.forEach((header, index) => {
           document.fillColor('#ffffff').font('Helvetica-Bold').fontSize(8).text(header, cursorX + 5, cursorY + 8, { width: columnWidths[index]! - 10, height: rowHeight - 8, ellipsis: true });
           cursorX += columnWidths[index]!;
@@ -341,29 +386,48 @@ export class ReportsService {
         cursorY += rowHeight;
       };
 
-      const drawPageHeader = (): void => {
-        drawTitle();
-        drawTableHeader();
-      };
-
-      drawPageHeader();
-      rows.forEach((row, rowIndex) => {
-        if (cursorY + rowHeight > pageBottom) {
+      drawTitle();
+      sections.forEach((section, sectionIndex) => {
+        if (sectionIndex > 0) cursorY += sectionGap;
+        const minimumSectionHeight = headingHeight + rowHeight + rowHeight;
+        if (cursorY + minimumSectionHeight > pageBottom) {
           document.addPage();
-          drawPageHeader();
+          drawTitle();
         }
-        if (rowIndex % 2 === 0) {
-          document.save().fillColor('#f8fafc').rect(document.page.margins.left, cursorY, pageWidth, rowHeight).fill().restore();
+        drawSectionHeading(section.heading);
+        drawTableHeader();
+
+        if (section.rows.length === 0) {
+          document.save().fillColor('#f8fafc').rect(leftMargin, cursorY, pageWidth, rowHeight).fill().restore();
+          document
+            .fillColor('#64748b')
+            .font('Helvetica')
+            .fontSize(8)
+            .text(section.emptyMessage, leftMargin + 8, cursorY + 8, { width: pageWidth - 16, height: rowHeight - 8, ellipsis: true });
+          cursorY += rowHeight;
+          return;
         }
-        let cursorX = document.page.margins.left;
-        row.forEach((value, index) => {
-          document.fillColor('#0f172a').font('Helvetica').fontSize(8).text(value || '—', cursorX + 5, cursorY + 8, { width: columnWidths[index]! - 10, height: rowHeight - 8, ellipsis: true });
-          cursorX += columnWidths[index]!;
+
+        section.rows.forEach((row, rowIndex) => {
+          if (cursorY + rowHeight > pageBottom) {
+            document.addPage();
+            drawTitle();
+            drawSectionHeading(section.heading, true);
+            drawTableHeader();
+          }
+          if (rowIndex % 2 === 0) {
+            document.save().fillColor('#f8fafc').rect(leftMargin, cursorY, pageWidth, rowHeight).fill().restore();
+          }
+          let cursorX = leftMargin;
+          row.forEach((value, index) => {
+            document.fillColor('#0f172a').font('Helvetica').fontSize(8).text(value || '—', cursorX + 5, cursorY + 8, { width: columnWidths[index]! - 10, height: rowHeight - 8, ellipsis: true });
+            cursorX += columnWidths[index]!;
+          });
+          cursorY += rowHeight;
         });
-        cursorY += rowHeight;
       });
 
-      document.fillColor('#94a3b8').font('Helvetica').fontSize(8).text(`Generated ${new Date().toISOString().slice(0, 10)}`, document.page.margins.left, pageBottom + 10);
+      document.fillColor('#94a3b8').font('Helvetica').fontSize(8).text(`Generated ${new Date().toISOString().slice(0, 10)}`, leftMargin, pageBottom + 10);
       document.end();
     });
   }

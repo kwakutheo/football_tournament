@@ -126,7 +126,7 @@ export default function AdminDashboardPage() {
       <section className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
         <div className="min-w-0">
           <p className="text-sm font-semibold text-coral">{tournament?.seasonLabel ? `${tournament.seasonLabel} season` : 'Tournament season'}</p>
-          <h2 className="mt-2 text-2xl font-bold tracking-tight text-pitch-950 sm:text-4xl">DASHBOARD.</h2>
+          <h2 className="mt-2 text-2xl font-bold tracking-tight text-pitch-950 sm:text-4xl">Dashboard.</h2>
           <p className="mt-2.5 max-w-2xl text-sm leading-6 text-slate-500 sm:mt-3">Manage the fixtures, results, and competition records from one focused workspace.</p>
         </div>
         <div className="flex shrink-0 flex-wrap gap-2.5 sm:gap-3">
