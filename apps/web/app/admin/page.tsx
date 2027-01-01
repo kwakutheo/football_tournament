@@ -1,6 +1,6 @@
 'use client';
 
-import { ArrowUpRight, BarChart3, CalendarDays, CheckCircle2, Flag, Globe2, Trophy } from 'lucide-react';
+import { ArrowUpRight, CalendarDays, CheckCircle2, Flag, Globe2, Trophy } from 'lucide-react';
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { StatCard } from '../../components/stat-card';
@@ -129,15 +129,9 @@ export default function AdminDashboardPage() {
           <h2 className="mt-2 text-2xl font-bold tracking-tight text-pitch-950 sm:text-4xl">A clear view of matchday.</h2>
           <p className="mt-2.5 max-w-2xl text-sm leading-6 text-slate-500 sm:mt-3">Manage the official Otwetiri fixtures, results, and competition records from one focused workspace.</p>
         </div>
-        <div className="flex flex-wrap gap-2.5 sm:gap-3">
+        <div className="flex shrink-0 flex-wrap gap-2.5 sm:gap-3">
           <Link className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-pitch-900 px-4 py-2.5 text-sm font-semibold text-white shadow-lg shadow-pitch-900/15 transition hover:bg-pitch-800 sm:w-auto" href="/admin/setup">
             Tournament setup <ArrowUpRight size={16} />
-          </Link>
-          <Link className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-2 rounded-xl border border-pitch-900/15 bg-white/60 px-4 py-2.5 text-sm font-semibold text-pitch-900 transition hover:bg-white sm:flex-none" href="/admin/fixtures">
-            Fixtures <CalendarDays size={16} />
-          </Link>
-          <Link className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-2 rounded-xl border border-pitch-900/15 bg-white/60 px-4 py-2.5 text-sm font-semibold text-pitch-900 transition hover:bg-white sm:flex-none" href="/admin/standings">
-            League tables <BarChart3 size={16} />
           </Link>
         </div>
       </section>
