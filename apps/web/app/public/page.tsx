@@ -91,6 +91,20 @@ function fixtureTimeLabel(fixture: Fixture): string {
   return 'Scheduled';
 }
 
+function matchOrdinalLabel(matchNumber: number): string {
+  const mod100 = matchNumber % 100;
+  const suffix = mod100 >= 11 && mod100 <= 13
+    ? 'th'
+    : matchNumber % 10 === 1
+      ? 'st'
+      : matchNumber % 10 === 2
+        ? 'nd'
+        : matchNumber % 10 === 3
+          ? 'rd'
+          : 'th';
+  return `${matchNumber}${suffix} Match`;
+}
+
 function fixtureSortValue(fixture: Fixture): number {
   return fixture.matchDate ? new Date(fixture.matchDate).getTime() : Number.MAX_SAFE_INTEGER;
 }
@@ -380,7 +394,7 @@ export default function PublicCompetitionPage() {
               ) : nextMatch ? (
                 <>
                   <p className="text-xs font-bold uppercase tracking-[0.16em] text-coral">Next match</p>
-                  <p className="mt-2 text-sm text-white/60">Match {nextMatch.matchNumber} · {dateLabel(nextMatch.matchDate)}</p>
+                  <p className="mt-2 text-sm text-white/60">{matchOrdinalLabel(nextMatch.matchNumber)} · {dateLabel(nextMatch.matchDate)}</p>
                   <div className="mt-5 grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 text-center"><p className="break-words text-sm font-bold sm:text-base">{nextMatch.homeTeam.name}</p><span className="text-xs font-bold text-coral">VS</span><p className="break-words text-sm font-bold sm:text-base">{nextMatch.awayTeam.name}</p></div>
                 </>
               ) : (
@@ -481,7 +495,7 @@ export default function PublicCompetitionPage() {
 
           <div className="hidden min-w-0 rounded-2xl border border-pitch-900/10 bg-white p-4 shadow-soft sm:p-6">
             <div className="flex items-center justify-between gap-3 border-b border-slate-100 pb-4"><div><p className="text-xs font-bold uppercase tracking-[0.16em] text-coral">Latest results</p><h2 className="mt-1.5 text-xl font-extrabold sm:text-2xl">How teams are doing</h2></div><CheckCircle2 className="shrink-0 text-pitch-500" size={21} /></div>
-            <div className="mt-4 space-y-3">{recentResults.map((fixture) => <div className="rounded-xl bg-slate-50 p-3.5" key={fixture.id}><p className="text-[11px] font-bold uppercase tracking-[0.1em] text-slate-400">Match {fixture.matchNumber} · {shortDateLabel(fixture.matchDate)}</p><div className="mt-2 grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 text-sm"><span className="break-words font-semibold text-pitch-950">{fixture.homeTeam.name}</span><span className="rounded-md bg-white px-2 py-1 font-extrabold text-pitch-950">{fixture.result?.homeGoals} – {fixture.result?.awayGoals}</span><span className="break-words text-right font-semibold text-pitch-950">{fixture.awayTeam.name}</span></div></div>)}{recentResults.length === 0 && <p className="rounded-xl bg-slate-50 p-5 text-sm text-slate-500">Approved results will appear here after matches are completed.</p>}</div>
+            <div className="mt-4 space-y-3">{recentResults.map((fixture) => <div className="rounded-xl bg-slate-50 p-3.5" key={fixture.id}><p className="text-[11px] font-bold uppercase tracking-[0.1em] text-slate-400">{matchOrdinalLabel(fixture.matchNumber)} · {shortDateLabel(fixture.matchDate)}</p><div className="mt-2 grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 text-sm"><span className="break-words font-semibold text-pitch-950">{fixture.homeTeam.name}</span><span className="rounded-md bg-white px-2 py-1 font-extrabold text-pitch-950">{fixture.result?.homeGoals} – {fixture.result?.awayGoals}</span><span className="break-words text-right font-semibold text-pitch-950">{fixture.awayTeam.name}</span></div></div>)}{recentResults.length === 0 && <p className="rounded-xl bg-slate-50 p-5 text-sm text-slate-500">Approved results will appear here after matches are completed.</p>}</div>
           </div>
         </section>
 
@@ -491,7 +505,7 @@ export default function PublicCompetitionPage() {
             <div className="mt-4 space-y-3">
               {sortedFixtures.slice(0, 6).map((fixture) => (
                 <article className="rounded-xl border border-slate-200 p-3.5 sm:p-4" key={fixture.id}>
-                  <div className="flex flex-wrap items-center justify-between gap-2"><span className={`inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[0.1em] ${isLive(fixture) ? 'text-red-600' : fixture.result ? 'text-slate-400' : 'text-pitch-700'}`}>{isLive(fixture) && <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-red-600" />}{fixtureTimeLabel(fixture)}</span><span className="text-xs text-slate-400">Match {fixture.matchNumber} · {shortDateLabel(fixture.matchDate)}</span></div>
+                  <div className="flex flex-wrap items-center justify-between gap-2"><span className={`inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[0.1em] ${isLive(fixture) ? 'text-red-600' : fixture.result ? 'text-slate-400' : 'text-pitch-700'}`}>{isLive(fixture) && <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-red-600" />}{fixtureTimeLabel(fixture)}</span><span className="text-xs text-slate-400">{matchOrdinalLabel(fixture.matchNumber)} · {shortDateLabel(fixture.matchDate)}</span></div>
                   <div className="mt-3 grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2"><p className="break-words text-sm font-bold text-pitch-950">{fixture.homeTeam.name}</p>{fixture.result ? <span className="whitespace-nowrap rounded-lg bg-pitch-50 px-2.5 py-1 text-base font-extrabold text-pitch-950">{fixture.result.homeGoals} – {fixture.result.awayGoals}</span> : <span className="rounded-lg bg-slate-50 px-2.5 py-1 text-xs font-bold text-slate-500">VS</span>}<p className="break-words text-right text-sm font-bold text-pitch-950">{fixture.awayTeam.name}</p></div>
                 </article>
               ))}
@@ -519,7 +533,7 @@ export default function PublicCompetitionPage() {
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[0.1em] text-coral">
                     <span className="h-2 w-2 animate-pulse rounded-full bg-coral" />
-                    Match {fixture.matchNumber} · {fixture.phase === 'HALF_TIME' ? 'Half-time' : 'Live'}
+                    {matchOrdinalLabel(fixture.matchNumber)} · {fixture.phase === 'HALF_TIME' ? 'Half-time' : 'Live'}
                   </span>
                 </div>
                 <div className="mt-3.5 grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-3">

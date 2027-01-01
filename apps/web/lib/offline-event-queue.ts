@@ -103,6 +103,24 @@ export async function getOfflineQueueSummary(): Promise<OfflineQueueSummary> {
   return { pending, failed: failedRecords.length, total: records.length, lastError: recordsWithErrors[recordsWithErrors.length - 1]?.lastError };
 }
 
+export async function getQueuedLiveEvents(): Promise<QueuedLiveEvent[]> {
+  const records = await getAllRecords();
+  return [...records].sort((left, right) => left.createdAt.localeCompare(right.createdAt));
+}
+
+export async function removeQueuedLiveEvent(id: string): Promise<void> {
+  if (!isBrowser()) return;
+  await deleteRecord(id);
+  notifyQueueUpdated();
+}
+
+export async function clearFailedOfflineEvents(): Promise<void> {
+  if (!isBrowser()) return;
+  const records = await getAllRecords();
+  await Promise.all(records.filter((record) => record.status === 'FAILED').map((record) => deleteRecord(record.id)));
+  notifyQueueUpdated();
+}
+
 export async function flushOfflineEventQueue(authToken?: string | null, authUserId?: string | null): Promise<OfflineFlushResult> {
   if (!isBrowser() || !navigator.onLine) return { ...(await getOfflineQueueSummary()), synced: 0 };
   if (!authToken) return { ...(await getOfflineQueueSummary()), synced: 0 };

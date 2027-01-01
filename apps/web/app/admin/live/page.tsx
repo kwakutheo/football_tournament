@@ -1,10 +1,10 @@
 'use client';
 
 import Link from 'next/link';
-import { Activity, ArrowLeft, CloudUpload, Pause, Play, RefreshCw, Save, Square, Trash2, WifiOff } from 'lucide-react';
+import { Activity, ArrowLeft, ChevronDown, CloudUpload, Pause, Play, RefreshCw, Save, Square, Trash2, WifiOff, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { apiRequest, getPreferredTournamentId, getStoredAuthToken, getStoredAuthUser, OfflineQueueUnavailableError, OfflineQueuedError, StoredAuthUser } from '../../../lib/api-client';
-import { flushOfflineEventQueue, getOfflineQueueSummary, offlineEventsSyncedEventName, offlineQueueUpdatedEventName, retryFailedOfflineEvents, OfflineQueueSummary } from '../../../lib/offline-event-queue';
+import { clearFailedOfflineEvents, flushOfflineEventQueue, getOfflineQueueSummary, getQueuedLiveEvents, offlineEventsSyncedEventName, offlineQueueUpdatedEventName, removeQueuedLiveEvent, retryFailedOfflineEvents, OfflineQueueSummary, QueuedLiveEvent } from '../../../lib/offline-event-queue';
 import { formatMatchEventTime, parseMatchTimeInput } from '../../../lib/match-time';
 
 type LineupRole = 'STARTER' | 'SUBSTITUTE';
@@ -68,6 +68,19 @@ function eventTimeLabel(event: Event): string {
   return formatMatchEventTime(event.period, event.minute, event.addedTime);
 }
 
+function parseQueuedEventBody(body: string): { type?: string; minute?: number; addedTime?: number; notes?: string } {
+  try {
+    return JSON.parse(body) as { type?: string; minute?: number; addedTime?: number; notes?: string };
+  } catch {
+    return {};
+  }
+}
+
+function queuedFixtureIdFromUrl(url: string): string | null {
+  const match = /\/fixtures\/([^/]+)\/events/.exec(url);
+  return match?.[1] ?? null;
+}
+
 function eventSortValue(event: Pick<Event, 'period' | 'minute' | 'addedTime' | 'createdAt'>): number {
   return (event.period === 'SECOND_HALF' ? 1_000_000_000_000_000 : 0) + event.minute * 1_000_000_000_000 + (event.addedTime ?? 0) * 1_000_000_000 + new Date(event.createdAt).getTime();
 }
@@ -85,6 +98,8 @@ export default function LiveMatchdayPage() {
   const [error, setError] = useState('');
   const [currentUser, setCurrentUser] = useState<StoredAuthUser | null>(null);
   const [offlineQueue, setOfflineQueue] = useState<OfflineQueueSummary>({ pending: 0, failed: 0, total: 0 });
+  const [failedEvents, setFailedEvents] = useState<QueuedLiveEvent[]>([]);
+  const [showFailedQueue, setShowFailedQueue] = useState(false);
   const [isOnline, setIsOnline] = useState(true);
   const [syncingOfflineEvents, setSyncingOfflineEvents] = useState(false);
   const syncingOfflineEventsRef = useRef(false);
@@ -162,6 +177,38 @@ export default function LiveMatchdayPage() {
 
   useEffect(() => { void refresh(); }, []);
 
+  async function refreshOfflineQueue(): Promise<void> {
+    try {
+      const [summary, records] = await Promise.all([getOfflineQueueSummary(), getQueuedLiveEvents()]);
+      setOfflineQueue(summary);
+      const nextFailed = records.filter((record) => record.status === 'FAILED');
+      setFailedEvents(nextFailed);
+      if (nextFailed.length === 0) setShowFailedQueue(false);
+    } catch {
+      // ignore IndexedDB read errors during status refresh
+    }
+  }
+
+  async function dismissFailedEvent(id: string): Promise<void> {
+    try {
+      await removeQueuedLiveEvent(id);
+      setMessage('Queued offline event dismissed.');
+      await refreshOfflineQueue();
+    } catch {
+      setError('Could not remove the queued event from this device.');
+    }
+  }
+
+  async function dismissAllFailedEvents(): Promise<void> {
+    try {
+      await clearFailedOfflineEvents();
+      setMessage('All failed offline events dismissed.');
+      await refreshOfflineQueue();
+    } catch {
+      setError('Could not clear failed offline events from this device.');
+    }
+  }
+
   async function syncOfflineEvents(retryFailed = false): Promise<void> {
     if (typeof navigator !== 'undefined' && !navigator.onLine) return;
     if (syncingOfflineEventsRef.current) return;
@@ -172,6 +219,7 @@ export default function LiveMatchdayPage() {
     try {
       const result = retryFailed ? await retryFailedOfflineEvents(token, authUserId) : await flushOfflineEventQueue(token, authUserId);
       setOfflineQueue(result);
+      await refreshOfflineQueue();
       if (result.synced > 0) setMessage(`${result.synced} offline event${result.synced === 1 ? '' : 's'} synced successfully.`);
     } catch {
       setError('Offline events could not be synchronized. Keep this page open and try again.');
@@ -182,7 +230,7 @@ export default function LiveMatchdayPage() {
   }
 
   useEffect(() => {
-    const updateQueueStatus = () => { void getOfflineQueueSummary().then(setOfflineQueue).catch(() => undefined); };
+    const updateQueueStatus = () => { void refreshOfflineQueue(); };
     const handleOnline = () => { setIsOnline(true); void syncOfflineEvents(); };
     const handleOffline = () => setIsOnline(false);
     setIsOnline(navigator.onLine);
@@ -344,8 +392,72 @@ export default function LiveMatchdayPage() {
       <div className="flex flex-wrap items-center gap-2 text-xs font-bold">
         {!isOnline && <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-100 px-3 py-2 text-amber-800"><WifiOff size={14} />Offline mode</span>}
         {offlineQueue.pending > 0 && <div className="flex flex-wrap items-center gap-2"><button className="inline-flex items-center gap-1.5 rounded-full bg-blue-100 px-3 py-2 text-blue-800 disabled:opacity-50" disabled={syncingOfflineEvents || !isOnline} onClick={() => void syncOfflineEvents()} title="Retry sending pending live events now" type="button"><CloudUpload size={14} />Pending sync: {offlineQueue.pending}</button>{offlineQueue.lastError && <span className="text-xs font-medium text-blue-700">{offlineQueue.lastError}</span>}</div>}
-        {offlineQueue.failed > 0 && <div className="flex flex-wrap items-center gap-2"><button className="inline-flex items-center gap-1.5 rounded-full bg-red-100 px-3 py-2 text-red-800 disabled:opacity-50" disabled={syncingOfflineEvents || !isOnline} onClick={() => void syncOfflineEvents(true)} title={offlineQueue.lastError || 'A queued event was rejected by the API'} type="button"><RefreshCw size={14} />Retry failed: {offlineQueue.failed}</button>{offlineQueue.lastError && <span className="text-xs font-medium text-red-700">{offlineQueue.lastError}</span>}</div>}
+        {offlineQueue.failed > 0 && (
+          <div className="flex flex-wrap items-center gap-2">
+            <button className="inline-flex min-h-[36px] items-center gap-1.5 rounded-full bg-red-100 px-3 py-2 text-red-800 disabled:opacity-50" disabled={syncingOfflineEvents || !isOnline} onClick={() => void syncOfflineEvents(true)} title={offlineQueue.lastError || 'A queued event was rejected by the API'} type="button"><RefreshCw size={14} />Retry failed: {offlineQueue.failed}</button>
+            <button aria-expanded={showFailedQueue} className="inline-flex min-h-[36px] items-center gap-1 rounded-full border border-red-200 bg-white px-3 py-2 text-red-700 hover:bg-red-50" onClick={() => setShowFailedQueue((open) => !open)} type="button">
+              {showFailedQueue ? 'Hide details' : 'View details'}
+              <ChevronDown className={`transition-transform ${showFailedQueue ? 'rotate-180' : ''}`} size={14} />
+            </button>
+            <button className="inline-flex min-h-[36px] items-center gap-1 rounded-full border border-slate-200 bg-white px-3 py-2 text-slate-600 hover:bg-slate-50" onClick={() => void dismissAllFailedEvents()} type="button">
+              <X size={14} />Dismiss{offlineQueue.failed > 1 ? ' all' : ''}
+            </button>
+            {offlineQueue.lastError && !showFailedQueue && <span className="text-xs font-medium text-red-700">{offlineQueue.lastError}</span>}
+          </div>
+        )}
       </div>
+      {showFailedQueue && failedEvents.length > 0 && (
+        <section className="space-y-3 rounded-2xl border border-red-200 bg-red-50/70 p-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="text-xs font-bold uppercase tracking-[0.14em] text-red-700">Failed offline events on this device</p>
+            {failedEvents.length > 1 && (
+              <button className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-red-200 bg-white px-2.5 py-1 text-xs font-semibold text-red-700 hover:bg-red-50" onClick={() => void dismissAllFailedEvents()} type="button">
+                <Trash2 size={13} />Dismiss all
+              </button>
+            )}
+          </div>
+          <div className="space-y-2.5">
+            {failedEvents.map((record) => {
+              const payload = parseQueuedEventBody(record.body);
+              const queuedFixtureId = queuedFixtureIdFromUrl(record.url);
+              const queuedFixture = queuedFixtureId ? fixtures.find((fixture) => fixture.id === queuedFixtureId) : undefined;
+              const labelType = payload.type ? (eventLabels[payload.type as EventType] ?? payload.type.replaceAll('_', ' ')) : 'Live event';
+              const minuteLabel = payload.minute !== undefined ? `${payload.minute}${payload.addedTime ? `+${payload.addedTime}` : ''}'` : '';
+              const fixtureEnded = queuedFixture ? (queuedFixture.phase === 'FULL_TIME' || queuedFixture.status === 'COMPLETED' || queuedFixture.status === 'AWAITING_RESULT') : false;
+              const outsidePlayError = Boolean(record.lastError?.toLowerCase().includes('first or second half'));
+              return (
+                <div className="rounded-xl border border-red-200/80 bg-white p-3.5 text-sm" key={record.id}>
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <p className="font-bold text-pitch-950">
+                        {queuedFixture
+                          ? `${queuedFixture.code} · Match ${queuedFixture.matchNumber} · ${queuedFixture.homeTeam.name} vs ${queuedFixture.awayTeam.name}`
+                          : 'Earlier fixture (not in selected season)'}
+                      </p>
+                      <p className="text-xs font-semibold text-slate-600">
+                        {labelType}{minuteLabel ? ` · ${minuteLabel}` : ''}{payload.notes ? ` · ${payload.notes}` : ''}
+                      </p>
+                      <p className="text-xs font-medium text-red-700">{record.lastError || 'Rejected by the API'}</p>
+                      {(fixtureEnded || outsidePlayError) && (
+                        <p className="text-xs text-slate-500">If this match has already ended, record any missing stat in <Link className="font-semibold text-pitch-700 underline" href="/admin/match-statistics">Match statistics</Link> and dismiss this stale event.</p>
+                      )}
+                      <p className="text-[11px] text-slate-400">Saved {new Date(record.createdAt).toLocaleString()} · {record.attempts} attempt{record.attempts === 1 ? '' : 's'}</p>
+                    </div>
+                    <button
+                      aria-label={`Dismiss failed ${labelType} event`}
+                      className="inline-flex min-h-[38px] shrink-0 items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-red-50 hover:text-red-700"
+                      onClick={() => void dismissFailedEvent(record.id)}
+                      type="button"
+                    >
+                      <Trash2 size={14} />Dismiss
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      )}
       {message && <p className="rounded-xl bg-emerald-50 px-4 py-3 text-sm font-medium text-emerald-700">{message}</p>}
       {error && <p className="rounded-xl bg-red-50 px-4 py-3 text-sm font-medium text-red-700">{error}</p>}
       {!canManageMatch && <p className="rounded-xl bg-blue-50 px-4 py-3 text-sm font-medium text-blue-700">Live reporter mode: you can submit field events, but lineups, match start, and corrections are controlled by match officials.</p>}
