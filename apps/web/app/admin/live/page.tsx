@@ -37,6 +37,29 @@ function canManageMatchday(roles: string[]): boolean {
   return roles.some((role) => ['SUPER_ADMIN', 'COMMITTEE_ADMIN', 'RESULT_RECORDER'].includes(role));
 }
 
+function isLiveFixture(fixture: Pick<Fixture, 'status' | 'phase'>): boolean {
+  return fixture.status === 'IN_PROGRESS' || fixture.phase === 'FIRST_HALF' || fixture.phase === 'HALF_TIME' || fixture.phase === 'SECOND_HALF';
+}
+
+function selectDefaultFixtureId(competitions: Competition[]): string {
+  const orderedCompetitions = [...competitions].sort((left, right) => {
+    if (left.code === right.code) return 0;
+    if (left.code === 'JUNIOR') return -1;
+    if (right.code === 'JUNIOR') return 1;
+    return left.code.localeCompare(right.code);
+  });
+  const orderedFixtures = orderedCompetitions.flatMap((competition) => (
+    [...competition.fixtures].sort((left, right) => left.matchNumber - right.matchNumber)
+  ));
+  const liveFixture = orderedFixtures.find(isLiveFixture);
+  if (liveFixture) return liveFixture.id;
+  const nextScheduled = orderedFixtures.find((fixture) => fixture.status === 'SCHEDULED' && fixture.phase === 'NOT_STARTED');
+  if (nextScheduled) return nextScheduled.id;
+  const nextPostponed = orderedFixtures.find((fixture) => fixture.status === 'POSTPONED' && fixture.phase === 'NOT_STARTED');
+  if (nextPostponed) return nextPostponed.id;
+  return orderedFixtures[orderedFixtures.length - 1]?.id ?? orderedFixtures[0]?.id ?? '';
+}
+
 function phaseLabel(phase: Matchday['phase']): string {
   return phase === 'NOT_STARTED' ? 'Not started' : phase === 'FIRST_HALF' ? 'First half' : phase === 'HALF_TIME' ? 'Half-time' : phase === 'SECOND_HALF' ? 'Second half' : 'Full-time';
 }
@@ -130,7 +153,7 @@ export default function LiveMatchdayPage() {
       const detail = tournaments.find((item) => item.id === selectedTournamentId);
       if (!detail) { setTournament(null); return; }
       setTournament(detail);
-      const firstFixture = selectedFixtureId || detail.competitions[0]?.fixtures[0]?.id || '';
+      const firstFixture = selectedFixtureId || selectDefaultFixtureId(detail.competitions);
       setSelectedFixtureId(firstFixture);
       const fixture = detail.competitions.flatMap((competition) => competition.fixtures).find((item) => item.id === firstFixture);
       if (firstFixture && fixture) await loadFixture(firstFixture, token, fixture);
