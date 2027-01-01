@@ -348,6 +348,7 @@ export class ReportsService {
       const leftMargin = document.page.margins.left;
       const pageWidth = document.page.width - leftMargin - document.page.margins.right;
       const pageBottom = document.page.height - document.page.margins.bottom;
+      const contentBottom = pageBottom - 18;
       const rowHeight = 24;
       const headingHeight = 22;
       const sectionGap = 20;
@@ -390,7 +391,7 @@ export class ReportsService {
       sections.forEach((section, sectionIndex) => {
         if (sectionIndex > 0) cursorY += sectionGap;
         const minimumSectionHeight = headingHeight + rowHeight + rowHeight;
-        if (cursorY + minimumSectionHeight > pageBottom) {
+        if (cursorY + minimumSectionHeight > contentBottom) {
           document.addPage();
           drawTitle();
         }
@@ -409,7 +410,7 @@ export class ReportsService {
         }
 
         section.rows.forEach((row, rowIndex) => {
-          if (cursorY + rowHeight > pageBottom) {
+          if (cursorY + rowHeight > contentBottom) {
             document.addPage();
             drawTitle();
             drawSectionHeading(section.heading, true);
@@ -427,7 +428,7 @@ export class ReportsService {
         });
       });
 
-      document.fillColor('#94a3b8').font('Helvetica').fontSize(8).text(`Generated ${new Date().toISOString().slice(0, 10)}`, leftMargin, pageBottom + 10);
+      document.fillColor('#94a3b8').font('Helvetica').fontSize(8).text(`Generated ${new Date().toISOString().slice(0, 10)}`, leftMargin, pageBottom - 10, { lineBreak: false });
       document.end();
     });
   }
