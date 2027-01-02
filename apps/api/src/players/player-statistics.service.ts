@@ -1,5 +1,6 @@
-import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
+import { systemRoles } from '../auth/roles.constants';
 import { PrismaService } from '../database/prisma.service';
 import { CorrectPlayerStatsDto } from './dto/correct-player-stats.dto';
 import { MatchStatEntryDto } from './dto/match-stat-entry.dto';
@@ -20,7 +21,9 @@ export class PlayerStatisticsService {
     if (!result) {
       throw new NotFoundException('Result not found');
     }
-    await this.ensureLineupStats(result.fixtureId);
+    if (result.status !== 'APPROVED') {
+      await this.ensureLineupStats(result.fixtureId);
+    }
     if (result.fixture.phase === 'FULL_TIME' && result.status !== 'APPROVED') {
       await this.recalculateAutomaticMinutes(result.fixtureId);
     }
@@ -54,7 +57,7 @@ export class PlayerStatisticsService {
     return this.getForResult(resultId);
   }
 
-  async correctForResult(resultId: string, dto: CorrectPlayerStatsDto, userId: string) {
+  async correctForResult(resultId: string, dto: CorrectPlayerStatsDto, userId: string, userRoles: string[] = []) {
     const result = await this.loadResult(resultId);
     if (result.status !== 'APPROVED') {
       throw new ConflictException('Only approved results can use the player-statistics correction workflow');
@@ -63,7 +66,8 @@ export class PlayerStatisticsService {
     if (reason.length < 2) {
       throw new BadRequestException('A statistics correction reason must contain at least 2 characters');
     }
-    const prepared = await this.prepareEntries(result, dto);
+    const isSuperAdmin = userRoles.includes(systemRoles.superAdmin);
+    const prepared = await this.prepareCorrectionEntries(result, dto, isSuperAdmin);
     await this.replaceStats(result, prepared.entries, prepared.motmPlayerId, userId, 'CORRECTED', reason);
     return this.getForResult(resultId);
   }
@@ -365,22 +369,24 @@ export class PlayerStatisticsService {
     await this.prisma.$transaction(async (transaction) => {
       const existingMotm = await transaction.motmAward.findUnique({ where: { fixtureId: result.fixtureId } });
       await transaction.playerMatchStat.deleteMany({ where: { fixtureId: result.fixtureId } });
-      await transaction.playerMatchStat.createMany({
-        data: entries.map((entry) => ({
-          fixtureId: result.fixtureId,
-          playerId: entry.playerId,
-          teamId: entry.teamId,
-          appeared: entry.appeared,
-          minutesPlayed: entry.minutesPlayed,
-          goals: entry.goals,
-          assists: entry.assists,
-          yellowCards: entry.yellowCards,
-          redCards: entry.redCards,
-          saves: entry.saves,
-          goalsConceded: entry.goalsConceded,
-          cleanSheet: entry.cleanSheet
-        }))
-      });
+      if (entries.length > 0) {
+        await transaction.playerMatchStat.createMany({
+          data: entries.map((entry) => ({
+            fixtureId: result.fixtureId,
+            playerId: entry.playerId,
+            teamId: entry.teamId,
+            appeared: entry.appeared,
+            minutesPlayed: entry.minutesPlayed,
+            goals: entry.goals,
+            assists: entry.assists,
+            yellowCards: entry.yellowCards,
+            redCards: entry.redCards,
+            saves: entry.saves,
+            goalsConceded: entry.goalsConceded,
+            cleanSheet: entry.cleanSheet
+          }))
+        });
+      }
       if (motmPlayerId) {
         const motm = await transaction.motmAward.upsert({
           where: { fixtureId: result.fixtureId },
@@ -472,6 +478,93 @@ export class PlayerStatisticsService {
       result.homeGoals ?? 0,
       result.awayGoals ?? 0
     );
+    return { entries, motmPlayerId };
+  }
+
+  private async prepareCorrectionEntries(
+    result: Awaited<ReturnType<PlayerStatisticsService['loadResult']>>,
+    dto: CorrectPlayerStatsDto,
+    isSuperAdmin: boolean
+  ): Promise<{ entries: Array<MatchStatEntryDto & { teamId: string }>; motmPlayerId?: string }> {
+    const playerIds = dto.entries.map((entry) => entry.playerId);
+    if (new Set(playerIds).size !== playerIds.length) {
+      throw new BadRequestException('Each player can appear only once in a match-statistics submission');
+    }
+    const [lineups, existingStats, registrations] = await Promise.all([
+      this.prisma.matchLineup.findMany({
+        where: { fixtureId: result.fixtureId },
+        select: { playerId: true, teamId: true }
+      }),
+      this.prisma.playerMatchStat.findMany({
+        where: { fixtureId: result.fixtureId },
+        select: { playerId: true, teamId: true }
+      }),
+      this.prisma.playerRegistration.findMany({
+        where: {
+          competitionId: result.fixture.competitionId,
+          teamId: { in: [result.fixture.homeTeamId, result.fixture.awayTeamId] },
+          playerId: { in: playerIds }
+        },
+        select: { playerId: true, teamId: true, status: true }
+      })
+    ]);
+
+    const lineupByPlayer = new Map(lineups.map((lineup) => [lineup.playerId, lineup]));
+    const matchesLineupExactly =
+      lineups.length > 0 &&
+      playerIds.length === lineups.length &&
+      lineups.every((lineup) => playerIds.includes(lineup.playerId));
+
+    if (!isSuperAdmin && (!matchesLineupExactly || dto.allowUnmatchedGoals)) {
+      throw new ForbiddenException('Only a Super Admin can add or remove match players or override goal totals on approved matches');
+    }
+
+    const existingTeamByPlayer = new Map<string, string>();
+    for (const stat of existingStats) existingTeamByPlayer.set(stat.playerId, stat.teamId);
+    for (const lineup of lineups) existingTeamByPlayer.set(lineup.playerId, lineup.teamId);
+    const activeRegistrationByPlayer = new Map(
+      registrations
+        .filter((registration) => registration.status === 'ACTIVE')
+        .map((registration) => [registration.playerId, registration.teamId])
+    );
+
+    const entries = dto.entries.map((entry) => {
+      if (!entry.appeared && (entry.minutesPlayed > 0 || entry.goals > 0 || entry.assists > 0 || entry.saves > 0 || entry.goalsConceded > 0 || entry.cleanSheet)) {
+        throw new BadRequestException('A player who did not appear cannot have appearance statistics');
+      }
+      if (!isSuperAdmin) {
+        const lineup = lineupByPlayer.get(entry.playerId);
+        if (!lineup) {
+          throw new BadRequestException('Every recorded player must be part of the saved match-day lineup');
+        }
+        return { ...entry, teamId: lineup.teamId };
+      }
+      const teamId = activeRegistrationByPlayer.get(entry.playerId) ?? existingTeamByPlayer.get(entry.playerId);
+      if (!teamId) {
+        throw new BadRequestException('Every added player must be registered to the home or away team of this match');
+      }
+      return { ...entry, teamId };
+    });
+
+    const motmPlayerId = dto.motmPlayerId?.trim() || undefined;
+    if (motmPlayerId) {
+      const motmEntry = entries.find((entry) => entry.playerId === motmPlayerId);
+      if (!motmEntry?.appeared) {
+        throw new BadRequestException('The Man of the Match must be selected from participating players');
+      }
+    }
+    if (!isSuperAdmin && !entries.some((entry) => entry.appeared)) {
+      throw new BadRequestException('At least one player must be marked as appearing in the match');
+    }
+    if (!dto.allowUnmatchedGoals) {
+      this.ensureGoalsMatch(
+        result.fixture.homeTeamId,
+        result.fixture.awayTeamId,
+        entries,
+        result.homeGoals ?? 0,
+        result.awayGoals ?? 0
+      );
+    }
     return { entries, motmPlayerId };
   }
 

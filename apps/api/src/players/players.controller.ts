@@ -84,7 +84,7 @@ export class PlayersController {
   @Post('results/:id/player-stats/correct')
   @Roles(...administratorRoles)
   correctForResult(@Param('id') id: string, @Body() dto: CorrectPlayerStatsDto, @Req() request: AuthenticatedRequest) {
-    return this.playerStatisticsService.correctForResult(id, dto, request.user.sub);
+    return this.playerStatisticsService.correctForResult(id, dto, request.user.sub, request.user.roles);
   }
 
   @Get('competitions/:competitionId/player-statistics')
