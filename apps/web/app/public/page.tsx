@@ -346,7 +346,10 @@ export default function PublicCompetitionPage() {
   const completedMatches = sortedFixtures.filter((fixture) => fixture.result && !isLive(fixture));
   const nextMatch = upcoming[0] ?? null;
   const recentResults = [...completedMatches].reverse().slice(0, 3);
-  const leaders = [...competition.playerStatistics].sort((left, right) => right.goals - left.goals || right.assists - left.assists).slice(0, 5);
+  const leaders = [...competition.playerStatistics]
+    .filter((stat) => stat.goals > 0)
+    .sort((left, right) => right.goals - left.goals || right.assists - left.assists || left.player.fullName.localeCompare(right.player.fullName))
+    .slice(0, 5);
   const motmLeaders = [...competition.playerStatistics]
     .filter((stat) => stat.motmCount > 0)
     .sort((left, right) => right.motmCount - left.motmCount || left.player.fullName.localeCompare(right.player.fullName))
