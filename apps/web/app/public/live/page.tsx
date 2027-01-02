@@ -61,12 +61,7 @@ export default function PublicLivePage() {
       <PublicHeader current="live" />
       <div className="mx-auto max-w-5xl">
         <section className="mt-5 rounded-[1.75rem] bg-pitch-900 p-5 text-white sm:mt-8 sm:rounded-[2rem] sm:p-10">
-          <div className="flex items-center gap-3">
-            <Radio className="shrink-0 text-coral" size={24} />
-            <p className="text-xs font-bold uppercase tracking-[0.18em] text-coral">Live scores</p>
-          </div>
-          <h1 className="mt-4 text-3xl font-extrabold tracking-tight sm:text-5xl">See the score as it happens.</h1>
-          <p className="mt-4 max-w-2xl text-sm leading-6 text-white/60">Live scores and important match events update automatically while a game is in progress.</p>
+          <h1 className="mt-4 text-3xl font-extrabold tracking-tight sm:text-5xl">Live scores</h1>
         </section>
         {loading ? (
           <p className="mt-6 rounded-2xl border border-slate-200 bg-white p-6 text-sm text-slate-500">Loading live matches…</p>
