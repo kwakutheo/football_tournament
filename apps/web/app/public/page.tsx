@@ -397,6 +397,8 @@ export default function PublicCompetitionPage() {
                   <p className="mt-2 text-sm text-white/60">{matchOrdinalLabel(nextMatch.matchNumber)} · {dateLabel(nextMatch.matchDate)}</p>
                   <div className="mt-5 grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 text-center"><p className="break-words text-sm font-bold sm:text-base">{nextMatch.homeTeam.name}</p><span className="text-xs font-bold text-coral">VS</span><p className="break-words text-sm font-bold sm:text-base">{nextMatch.awayTeam.name}</p></div>
                 </>
+              ) : completedMatches.length > 0 && sortedFixtures.length > 0 ? (
+                <><p className="text-xs font-bold uppercase tracking-[0.16em] text-coral">Tournament update</p><p className="mt-2 text-base font-bold sm:mt-3 sm:text-lg">All {competition.code === 'JUNIOR' ? 'Junior' : 'Senior'} matches completed.</p><p className="mt-1.5 text-xs leading-5 text-white/60 sm:mt-2 sm:text-sm sm:leading-6">See the final league table and match results below.</p></>
               ) : (
                 <><p className="text-xs font-bold uppercase tracking-[0.16em] text-coral">Tournament update</p><p className="mt-2 text-base font-bold sm:mt-3 sm:text-lg">Match information will be published here.</p><p className="mt-1.5 text-xs leading-5 text-white/60 sm:mt-2 sm:text-sm sm:leading-6">Please check back for the next official fixture.</p></>
               )}
