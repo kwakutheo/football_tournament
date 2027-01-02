@@ -566,7 +566,7 @@ export default function PublicCompetitionPage() {
          </section>
         </>}
 
-        <footer className="mt-8 flex flex-col gap-3 border-t border-pitch-900/10 pt-5 text-xs text-slate-500 sm:flex-row sm:items-center sm:justify-between"><p>Official tournament information for Otwetiri.</p><div className="flex flex-wrap gap-4"><Link className="font-semibold text-pitch-700 hover:underline" href="/public/reports">Download results</Link><Link className="font-semibold text-pitch-700 hover:underline" href="/public/live">Open live scores</Link></div></footer>
+        <footer className="mt-8 flex flex-col gap-3 border-t border-pitch-900/10 pt-5 text-xs text-slate-500 sm:flex-row sm:items-center sm:justify-between"><p>Official Tournament Information: Otwetiri Community</p><div className="flex flex-wrap gap-4"><Link className="font-semibold text-pitch-700 hover:underline" href="/public/live">Open live scores</Link></div></footer>
       </div>
     </main>
   );
