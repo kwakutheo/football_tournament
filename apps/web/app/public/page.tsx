@@ -541,7 +541,7 @@ export default function PublicCompetitionPage() {
                   <span className="shrink-0 whitespace-nowrap rounded-lg bg-white/15 px-3 py-1.5 text-lg font-extrabold tracking-tight text-white sm:text-xl">{fixture.result?.homeGoals ?? 0} – {fixture.result?.awayGoals ?? 0}</span>
                   <p className="break-words text-right text-sm font-bold leading-snug sm:text-base">{fixture.awayTeam.name}</p>
                 </div>
-                <p className="mt-3.5 flex items-center justify-end gap-1 text-xs font-semibold text-coral transition group-hover:translate-x-0.5">Open live centre <ArrowRight size={13} /></p>
+                <p className="mt-3.5 flex items-center justify-end gap-1 text-xs font-semibold text-coral transition group-hover:translate-x-0.5">View details <ArrowRight size={13} /></p>
               </Link>
             ))}</div>}
             </section>
