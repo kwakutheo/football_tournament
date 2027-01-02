@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { Activity, Home, Radio } from 'lucide-react';
+import { Activity, Home } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { apiRequest } from '../../../lib/api-client';
 import { PublicHeader } from '../../../components/public-header';
@@ -60,8 +60,8 @@ export default function PublicLivePage() {
     <main className="min-h-screen bg-sand pb-12 sm:pb-16">
       <PublicHeader current="live" />
       <div className="mx-auto max-w-5xl">
-        <section className="mt-5 rounded-[1.75rem] bg-pitch-900 p-5 text-white sm:mt-8 sm:rounded-[2rem] sm:p-10">
-          <h1 className="mt-4 text-3xl font-extrabold tracking-tight sm:text-5xl">Live scores</h1>
+        <section className="mt-5 rounded-[1.75rem] bg-pitch-900 px-5 py-4 text-center text-white sm:mt-8 sm:rounded-[2rem] sm:px-8 sm:py-5">
+          <h1 className="text-2xl font-extrabold tracking-tight sm:text-4xl">Live scores</h1>
         </section>
         {loading ? (
           <p className="mt-6 rounded-2xl border border-slate-200 bg-white p-6 text-sm text-slate-500">Loading live matches…</p>
