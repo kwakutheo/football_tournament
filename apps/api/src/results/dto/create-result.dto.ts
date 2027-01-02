@@ -1,4 +1,4 @@
-import { IsInt, IsOptional, IsString, Max, MaxLength, Min, MinLength } from 'class-validator';
+import { IsInt, IsOptional, IsString, Max, MaxLength, Min } from 'class-validator';
 
 export class CreateResultDto {
   @IsInt()
@@ -11,18 +11,18 @@ export class CreateResultDto {
   @Max(99)
   awayGoals!: number;
 
+  @IsOptional()
   @IsString()
-  @MinLength(2)
   @MaxLength(120)
-  referee!: string;
+  referee?: string | null;
 
   @IsOptional()
   @IsString()
   @MaxLength(240)
-  assistantReferees?: string;
+  assistantReferees?: string | null;
 
   @IsOptional()
   @IsString()
   @MaxLength(2000)
-  remarks?: string;
+  remarks?: string | null;
 }

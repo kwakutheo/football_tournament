@@ -13,7 +13,7 @@ import {
   XCircle
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import { apiRequest, getPreferredTournamentId, getStoredAuthToken } from '../../../lib/api-client';
+import { apiRequest, getPreferredTournamentId, getStoredAuthToken, getStoredAuthUser } from '../../../lib/api-client';
 
 type ResultStatus = 'NOT_SUBMITTED' | 'SUBMITTED' | 'APPROVED' | 'REJECTED';
 
@@ -31,6 +31,7 @@ interface MatchResult {
   assistantReferees: string | null;
   remarks: string | null;
   status: ResultStatus;
+  statsOverrideReason?: string | null;
 }
 
 interface Fixture {
@@ -99,6 +100,9 @@ export default function ResultsPage() {
   const [tournament, setTournament] = useState<Tournament | null>(null);
   const [drafts, setDrafts] = useState<Record<string, ResultDraft>>({});
   const [rejectReasons, setRejectReasons] = useState<Record<string, string>>({});
+  const [overrideOpen, setOverrideOpen] = useState<Record<string, boolean>>({});
+  const [overrideReasons, setOverrideReasons] = useState<Record<string, string>>({});
+  const [isAdmin, setIsAdmin] = useState(false);
   const [correctionReasons, setCorrectionReasons] = useState<Record<string, string>>({});
   const [correctionOpen, setCorrectionOpen] = useState<Record<string, boolean>>({});
   const [histories, setHistories] = useState<Record<string, HistoryEntry[]>>({});
@@ -114,6 +118,8 @@ export default function ResultsPage() {
       window.location.href = '/login';
       return;
     }
+    const storedUser = getStoredAuthUser();
+    setIsAdmin(Boolean(storedUser?.roles.some((role) => role === 'SUPER_ADMIN' || role === 'COMMITTEE_ADMIN')));
     setLoading(true);
     try {
       const tournaments = await apiRequest<Tournament[]>('/tournaments', undefined, token);
@@ -153,15 +159,15 @@ export default function ResultsPage() {
     return {
       homeGoals: Number(draft.homeGoals),
       awayGoals: Number(draft.awayGoals),
-      referee: draft.referee,
-      assistantReferees: draft.assistantReferees,
-      remarks: draft.remarks
+      referee: draft.referee.trim(),
+      assistantReferees: draft.assistantReferees.trim(),
+      remarks: draft.remarks.trim()
     };
   }
 
   function draftIsComplete(fixtureId: string): boolean {
     const draft = drafts[fixtureId];
-    return Boolean(draft?.homeGoals !== '' && draft?.awayGoals !== '' && draft?.referee.trim());
+    return Boolean(draft && draft.homeGoals !== '' && draft.awayGoals !== '');
   }
 
   function resultIsSaved(fixture: Fixture): boolean {
@@ -197,15 +203,24 @@ export default function ResultsPage() {
     }
   }
 
-  async function submitResult(fixture: Fixture): Promise<void> {
+  async function submitResult(fixture: Fixture, allowIncompleteStats = false): Promise<void> {
     const token = getStoredAuthToken();
     if (!token || !fixture.result) return;
+    const overrideReason = overrideReasons[fixture.id]?.trim();
+    if (allowIncompleteStats && (!overrideReason || overrideReason.length < 2)) {
+      setError('Enter an override reason (at least 2 characters) before submitting with incomplete stats.');
+      return;
+    }
     setBusyId(fixture.id);
     setMessage('');
     setError('');
     try {
-      await apiRequest<MatchResult>(`/results/${fixture.result.id}/submit`, { method: 'POST' }, token);
-      setMessage(`${matchLabel(fixture.matchNumber)} submitted for approval.`);
+      await apiRequest<MatchResult>(`/results/${fixture.result.id}/submit`, {
+        method: 'POST',
+        body: JSON.stringify(allowIncompleteStats ? { allowIncompleteStats: true, overrideReason } : {})
+      }, token);
+      setOverrideOpen((current) => ({ ...current, [fixture.id]: false }));
+      setMessage(allowIncompleteStats ? `${matchLabel(fixture.matchNumber)} submitted with admin override.` : `${matchLabel(fixture.matchNumber)} submitted for approval.`);
       await refresh();
     } catch (error) {
       setError(error instanceof Error ? error.message : 'The result could not be submitted.');
@@ -214,15 +229,24 @@ export default function ResultsPage() {
     }
   }
 
-  async function approveResult(fixture: Fixture): Promise<void> {
+  async function approveResult(fixture: Fixture, overrideIncompleteStats = false): Promise<void> {
     const token = getStoredAuthToken();
     if (!token || !fixture.result) return;
+    const overrideReason = overrideReasons[fixture.id]?.trim();
+    if (overrideIncompleteStats && (!overrideReason || overrideReason.length < 2)) {
+      setError('Enter an override reason (at least 2 characters) before approving with incomplete stats.');
+      return;
+    }
     setBusyId(fixture.id);
     setMessage('');
     setError('');
     try {
-      await apiRequest<MatchResult>(`/results/${fixture.result.id}/approve`, { method: 'POST' }, token);
-      setMessage(`${matchLabel(fixture.matchNumber)} approved as an official result.`);
+      await apiRequest<MatchResult>(`/results/${fixture.result.id}/approve`, {
+        method: 'POST',
+        body: JSON.stringify(overrideIncompleteStats ? { overrideIncompleteStats: true, overrideReason } : {})
+      }, token);
+      setOverrideOpen((current) => ({ ...current, [fixture.id]: false }));
+      setMessage(overrideIncompleteStats ? `${matchLabel(fixture.matchNumber)} approved with admin override.` : `${matchLabel(fixture.matchNumber)} approved as an official result.`);
       await refresh();
     } catch (error) {
       setError(requestErrorMessage(error, 'Only submitted results can be approved, and administrator access is required.'));
@@ -323,20 +347,37 @@ export default function ResultsPage() {
                       {result && !editable && !correcting ? <div className="mt-5 rounded-xl bg-slate-50 p-4"><p className="text-2xl font-bold tracking-tight text-pitch-950 sm:text-3xl">{result.homeGoals} <span className="px-2 text-slate-300">—</span> {result.awayGoals}</p><p className="mt-2 text-xs text-slate-500">Referee: {result.referee || 'Not recorded'}{result.remarks ? ` · ${result.remarks}` : ''}</p></div> : <div className="mt-5 grid gap-3 border-t border-slate-100 pt-5 sm:grid-cols-2 lg:grid-cols-6">
                         <label className="text-xs font-bold uppercase tracking-[0.12em] text-slate-400 lg:col-span-1">Home goals<input className="mt-2 min-h-[44px] w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm font-bold normal-case tracking-normal text-slate-700 outline-none focus:border-pitch-500" disabled={!editable && !correcting} min="0" max="99" type="number" value={draft.homeGoals} onChange={(event) => updateDraft(fixture.id, 'homeGoals', event.target.value)} /></label>
                         <label className="text-xs font-bold uppercase tracking-[0.12em] text-slate-400 lg:col-span-1">Away goals<input className="mt-2 min-h-[44px] w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm font-bold normal-case tracking-normal text-slate-700 outline-none focus:border-pitch-500" disabled={!editable && !correcting} min="0" max="99" type="number" value={draft.awayGoals} onChange={(event) => updateDraft(fixture.id, 'awayGoals', event.target.value)} /></label>
-                        <label className="text-xs font-bold uppercase tracking-[0.12em] text-slate-400 lg:col-span-2">Referee<input className="mt-2 min-h-[44px] w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm font-medium normal-case tracking-normal text-slate-700 outline-none focus:border-pitch-500" disabled={!editable && !correcting} value={draft.referee} onChange={(event) => updateDraft(fixture.id, 'referee', event.target.value)} /></label>
-                        <label className="text-xs font-bold uppercase tracking-[0.12em] text-slate-400 lg:col-span-2">Assistant referee(s)<input className="mt-2 min-h-[44px] w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm font-medium normal-case tracking-normal text-slate-700 outline-none focus:border-pitch-500" disabled={!editable && !correcting} value={draft.assistantReferees} onChange={(event) => updateDraft(fixture.id, 'assistantReferees', event.target.value)} /></label>
-                        <label className="text-xs font-bold uppercase tracking-[0.12em] text-slate-400 sm:col-span-2 lg:col-span-6">Remarks<textarea className="mt-2 min-h-[44px] w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm font-medium normal-case tracking-normal text-slate-700 outline-none focus:border-pitch-500" disabled={!editable && !correcting} value={draft.remarks} onChange={(event) => updateDraft(fixture.id, 'remarks', event.target.value)} /></label>
+                        <label className="text-xs font-bold uppercase tracking-[0.12em] text-slate-400 lg:col-span-2">Referee (optional)<input className="mt-2 min-h-[44px] w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm font-medium normal-case tracking-normal text-slate-700 outline-none focus:border-pitch-500" disabled={!editable && !correcting} value={draft.referee} onChange={(event) => updateDraft(fixture.id, 'referee', event.target.value)} /></label>
+                        <label className="text-xs font-bold uppercase tracking-[0.12em] text-slate-400 lg:col-span-2">Assistant referee(s) (optional)<input className="mt-2 min-h-[44px] w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm font-medium normal-case tracking-normal text-slate-700 outline-none focus:border-pitch-500" disabled={!editable && !correcting} value={draft.assistantReferees} onChange={(event) => updateDraft(fixture.id, 'assistantReferees', event.target.value)} /></label>
+                        <label className="text-xs font-bold uppercase tracking-[0.12em] text-slate-400 sm:col-span-2 lg:col-span-6">Remarks (optional)<textarea className="mt-2 min-h-[44px] w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm font-medium normal-case tracking-normal text-slate-700 outline-none focus:border-pitch-500" disabled={!editable && !correcting} value={draft.remarks} onChange={(event) => updateDraft(fixture.id, 'remarks', event.target.value)} /></label>
                       </div>}
                       {result?.status === 'REJECTED' && <p className="mt-4 rounded-xl bg-red-50 px-4 py-3 text-xs font-medium text-red-700">This result was rejected. Review its history, correct the details, save, and submit again.</p>}
                       {fixture.phase !== 'FULL_TIME' && <p className="mt-4 rounded-xl bg-blue-50 px-4 py-3 text-xs font-medium text-blue-700">The official result form will unlock after the match is marked full-time in the live matchday console.</p>}
-                      {editable && fixture.phase === 'FULL_TIME' && <p className="mt-4 rounded-xl bg-amber-50 px-4 py-3 text-xs font-medium text-amber-800">Before submitting: save the score and referee here, then open <Link className="font-bold underline" href="/admin/match-statistics">Player statistics &amp; MOTM</Link>, mark participants, select Man of the Match, and save.</p>}
+                      {editable && fixture.phase === 'FULL_TIME' && <p className="mt-4 rounded-xl bg-amber-50 px-4 py-3 text-xs font-medium text-amber-800">Before submitting: save the score here (referee, assistant referees, and remarks are optional), then open <Link className="font-bold underline" href="/admin/match-statistics">Player statistics &amp; MOTM</Link>, review participants (and optional Man of the Match), and save.</p>}
                       {result?.status === 'SUBMITTED' && <div className="mt-5 rounded-xl bg-amber-50 px-4 py-3 text-sm text-amber-800"><span className="inline-flex items-center gap-2 font-semibold"><Clock3 size={15} />Waiting for administrator approval.</span></div>}
+                      {result?.statsOverrideReason && <p className="mt-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs font-medium text-amber-900">Admin override recorded: {result.statsOverrideReason}</p>}
+                      {isAdmin && overrideOpen[fixture.id] && (result?.status === 'SUBMITTED' || editable) && (
+                        <div className="mt-4 rounded-xl border border-amber-300 bg-amber-50 p-4 space-y-2.5">
+                          <p className="text-xs font-bold uppercase tracking-[0.12em] text-amber-800">Admin override (missing lineups / stats / unlisted events)</p>
+                          <input
+                            className="min-h-[42px] w-full rounded-xl border border-amber-200 bg-white px-3 py-2 text-sm text-slate-800 outline-none focus:border-amber-500"
+                            onChange={(event) => setOverrideReasons((current) => ({ ...current, [fixture.id]: event.target.value }))}
+                            placeholder="Explain why this result is proceeding without complete lineups or stats"
+                            value={overrideReasons[fixture.id] ?? ''}
+                          />
+                          <div className="flex flex-wrap gap-2">
+                            {editable && <button className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg bg-amber-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-amber-700 disabled:opacity-50" disabled={busyId === fixture.id || !saved || (overrideReasons[fixture.id]?.trim().length ?? 0) < 2} onClick={() => void submitResult(fixture, true)} type="button"><Send size={13} />Submit with override</button>}
+                            {result?.status === 'SUBMITTED' && <button className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg bg-amber-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-amber-700 disabled:opacity-50" disabled={busyId === fixture.id || (overrideReasons[fixture.id]?.trim().length ?? 0) < 2} onClick={() => void approveResult(fixture, true)} type="button"><Check size={13} />Approve with override</button>}
+                            <button className="inline-flex min-h-[38px] items-center rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-50" onClick={() => setOverrideOpen((current) => ({ ...current, [fixture.id]: false }))} type="button">Cancel</button>
+                          </div>
+                        </div>
+                      )}
                       {result?.status === 'APPROVED' && correcting && <div className="mt-5 border-t border-slate-100 pt-5"><label className="block text-xs font-bold uppercase tracking-[0.12em] text-slate-400">Correction reason<input className="mt-2 w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm normal-case tracking-normal text-slate-700 outline-none focus:border-pitch-500" placeholder="Explain why the official result is changing" value={correctionReasons[fixture.id] ?? ''} onChange={(event) => setCorrectionReasons((current) => ({ ...current, [fixture.id]: event.target.value }))} /></label></div>}
                       <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-4">
                           <div className="flex flex-wrap items-center gap-4"><button className="inline-flex items-center gap-2 text-xs font-semibold text-slate-500 hover:text-pitch-900" onClick={() => result && void toggleHistory(result.id)} type="button"><History size={15} />{result && historyOpen[result.id] ? 'Hide history' : 'View history'}</button><Link className="text-xs font-semibold text-pitch-700 hover:text-pitch-950" href="/admin/match-statistics">Player statistics & MOTM</Link></div>
                         <div className="flex flex-wrap gap-2">
-                          {editable && <><button className="inline-flex items-center gap-2 rounded-xl border border-slate-200 px-3 py-2.5 text-sm font-semibold text-pitch-900 disabled:opacity-50" disabled={busyId === fixture.id || !draftIsComplete(fixture.id)} onClick={() => void saveResult(fixture)} type="button"><Save size={15} />Save result</button>{result?.status !== 'SUBMITTED' && <button className="inline-flex items-center gap-2 rounded-xl bg-pitch-900 px-3 py-2.5 text-sm font-semibold text-white disabled:opacity-50" disabled={busyId === fixture.id || !saved} onClick={() => void submitResult(fixture)} title={!saved ? 'Save the result details before submitting' : undefined} type="button"><Send size={15} />Submit</button>}</>}
-                          {result?.status === 'SUBMITTED' && <><button className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-emerald-700 px-3 py-2.5 text-sm font-semibold text-white disabled:opacity-50" disabled={busyId === fixture.id} onClick={() => void approveResult(fixture)} type="button"><Check size={15} />Approve</button><input className="min-h-[44px] w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm sm:w-48" placeholder="Rejection reason" value={rejectReasons[fixture.id] ?? ''} onChange={(event) => setRejectReasons((current) => ({ ...current, [fixture.id]: event.target.value }))} /><button className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-red-700 px-3 py-2.5 text-sm font-semibold text-white disabled:opacity-50" disabled={busyId === fixture.id || !rejectReasons[fixture.id]?.trim()} onClick={() => void rejectResult(fixture)} type="button"><XCircle size={15} />Reject</button></>}
+                          {editable && <><button className="inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-slate-200 px-3 py-2.5 text-sm font-semibold text-pitch-900 disabled:opacity-50" disabled={busyId === fixture.id || !draftIsComplete(fixture.id)} onClick={() => void saveResult(fixture)} type="button"><Save size={15} />Save result</button>{result?.status !== 'SUBMITTED' && <button className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-pitch-900 px-3 py-2.5 text-sm font-semibold text-white disabled:opacity-50" disabled={busyId === fixture.id || !saved} onClick={() => void submitResult(fixture)} title={!saved ? 'Save the result details before submitting' : undefined} type="button"><Send size={15} />Submit</button>}{isAdmin && saved && !overrideOpen[fixture.id] && <button className="inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-amber-300 bg-amber-50 px-3 py-2.5 text-xs font-bold text-amber-800 hover:bg-amber-100" onClick={() => setOverrideOpen((current) => ({ ...current, [fixture.id]: true }))} type="button">Override</button>}</>}
+                          {result?.status === 'SUBMITTED' && <><button className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-emerald-700 px-3 py-2.5 text-sm font-semibold text-white disabled:opacity-50" disabled={busyId === fixture.id} onClick={() => void approveResult(fixture)} type="button"><Check size={15} />Approve</button>{isAdmin && !overrideOpen[fixture.id] && <button className="inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-amber-300 bg-amber-50 px-3 py-2.5 text-xs font-bold text-amber-800 hover:bg-amber-100" onClick={() => { setOverrideReasons((current) => (current[fixture.id] ? current : { ...current, [fixture.id]: result.statsOverrideReason ?? '' })); setOverrideOpen((current) => ({ ...current, [fixture.id]: true })); }} type="button">Override</button>}<input className="min-h-[44px] w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm sm:w-48" placeholder="Rejection reason" value={rejectReasons[fixture.id] ?? ''} onChange={(event) => setRejectReasons((current) => ({ ...current, [fixture.id]: event.target.value }))} /><button className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-red-700 px-3 py-2.5 text-sm font-semibold text-white disabled:opacity-50" disabled={busyId === fixture.id || !rejectReasons[fixture.id]?.trim()} onClick={() => void rejectResult(fixture)} type="button"><XCircle size={15} />Reject</button></>}
                           {result?.status === 'APPROVED' && <>{correcting ? <button className="inline-flex items-center gap-2 rounded-xl bg-pitch-900 px-3 py-2.5 text-sm font-semibold text-white disabled:opacity-50" disabled={busyId === fixture.id || !correctionReasons[fixture.id]?.trim() || !draftIsComplete(fixture.id)} onClick={() => void correctResult(fixture)} type="button"><Save size={15} />Save correction</button> : <button className="inline-flex items-center gap-2 rounded-xl border border-slate-200 px-3 py-2.5 text-sm font-semibold text-pitch-900" onClick={() => setCorrectionOpen((current) => ({ ...current, [fixture.id]: true }))} type="button"><ClipboardCheck size={15} />Correct result</button>}</>}
                         </div>
                       </div>

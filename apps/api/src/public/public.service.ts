@@ -266,8 +266,8 @@ export class PublicService {
         addedTime: event.addedTime,
         notes: event.notes,
         team: event.team,
-        player: event.player,
-        relatedPlayer: event.relatedPlayer
+        player: event.player ?? (event.unlistedPlayerName ? { id: `unlisted-${event.id}`, fullName: event.unlistedPlayerName } : null),
+        relatedPlayer: event.relatedPlayer ?? (event.unlistedRelatedPlayerName ? { id: `unlisted-rel-${event.id}`, fullName: event.unlistedRelatedPlayerName } : null)
       }))
     }));
     const friendlyMatches = tournamentId ? [] : await this.friendlyMatchesService.publicLiveMatches();

@@ -217,24 +217,27 @@ model Fixture {
 }
 
 model MatchResult {
-  id                String          @id @default(cuid())
-  fixtureId         String          @unique
-  homeGoals         Int?
-  awayGoals         Int?
-  referee           String?
-  assistantReferees String?
-  remarks           String?
-  status            ResultStatus    @default(NOT_SUBMITTED)
-  submittedById     String?
-  submittedAt       DateTime?
-  approvedById      String?
-  approvedAt        DateTime?
-  fixture           Fixture         @relation(fields: [fixtureId], references: [id], onDelete: Cascade)
-  submittedBy       User?           @relation("ResultSubmittedBy", fields: [submittedById], references: [id])
-  approvedBy        User?           @relation("ResultApprovedBy", fields: [approvedById], references: [id])
-  history           ResultHistory[]
-  createdAt         DateTime        @default(now())
-  updatedAt         DateTime        @updatedAt
+  id                  String          @id @default(cuid())
+  fixtureId           String          @unique
+  homeGoals           Int?
+  awayGoals           Int?
+  referee             String?
+  assistantReferees   String?
+  remarks             String?
+  status              ResultStatus    @default(NOT_SUBMITTED)
+  submittedById       String?
+  submittedAt         DateTime?
+  approvedById        String?
+  approvedAt          DateTime?
+  statsOverrideReason String?
+  statsOverriddenById String?
+  fixture             Fixture         @relation(fields: [fixtureId], references: [id], onDelete: Cascade)
+  submittedBy         User?           @relation("ResultSubmittedBy", fields: [submittedById], references: [id])
+  approvedBy          User?           @relation("ResultApprovedBy", fields: [approvedById], references: [id])
+  statsOverriddenBy   User?           @relation("ResultStatsOverriddenBy", fields: [statsOverriddenById], references: [id], onDelete: SetNull)
+  history             ResultHistory[]
+  createdAt           DateTime        @default(now())
+  updatedAt           DateTime        @updatedAt
 }
 
 model FriendlyMatch {
@@ -320,6 +323,7 @@ model User {
   createdFriendlyEvents FriendlyMatchEvent[] @relation("FriendlyMatchEventCreatedBy")
   submittedResults    MatchResult[]        @relation("ResultSubmittedBy")
   approvedResults     MatchResult[]        @relation("ResultApprovedBy")
+  overriddenResults   MatchResult[]        @relation("ResultStatsOverriddenBy")
   resultHistory       ResultHistory[]      @relation("ResultHistoryPerformedBy")
   auditLogs           AuditLog[]
   createdLineups      MatchLineup[]        @relation("LineupCreatedBy")
@@ -421,13 +425,15 @@ model MatchLineup {
 }
 
 model MatchEvent {
-  id             String         @id @default(cuid())
-  fixtureId      String
-  idempotencyKey String?        @unique
-  teamId         String
-  playerId       String?
-  relatedPlayerId String?
-  period         MatchPeriod      @default(FIRST_HALF)
+  id                        String         @id @default(cuid())
+  fixtureId                 String
+  idempotencyKey            String?        @unique
+  teamId                    String
+  playerId                  String?
+  relatedPlayerId           String?
+  unlistedPlayerName        String?
+  unlistedRelatedPlayerName String?
+  period                    MatchPeriod    @default(FIRST_HALF)
   type           MatchEventType
   minute         Int
   addedTime      Int?

@@ -133,6 +133,7 @@ export class ReportsService {
                     addedTime: true,
                     notes: true,
                     createdAt: true,
+                    unlistedPlayerName: true,
                     player: { select: { id: true, fullName: true } }
                   }
                 },
@@ -209,8 +210,9 @@ export class ReportsService {
               events: typeof teamEvents;
             }>();
             teamEvents.forEach((event) => {
+              const displayName = event.player?.fullName ?? ('unlistedPlayerName' in event && event.unlistedPlayerName ? event.unlistedPlayerName : 'Unknown player');
               const playerId = event.player?.id ?? `unknown-${event.id}`;
-              const player = players.get(playerId) ?? { id: event.player?.id ?? '', fullName: event.player?.fullName ?? 'Unknown player', yellowCards: 0, redCards: 0, events: [] };
+              const player = players.get(playerId) ?? { id: event.player?.id ?? '', fullName: displayName, yellowCards: 0, redCards: 0, events: [] };
               if (event.type === MatchEventType.YELLOW_CARD) player.yellowCards += 1;
               if (event.type === MatchEventType.RED_CARD) player.redCards += 1;
               player.events.push(event);

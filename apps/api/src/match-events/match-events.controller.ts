@@ -5,6 +5,7 @@ import { liveEventRoles, resultEntryRoles } from '../auth/roles.constants';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { Roles } from '../auth/roles.decorator';
 import { RolesGuard } from '../auth/roles.guard';
+import { AssignEventPlayerDto } from './dto/assign-event-player.dto';
 import { CreateMatchEventDto } from './dto/create-match-event.dto';
 import { UpdateMatchEventDto } from './dto/update-match-event.dto';
 import { MatchEventsService } from './match-events.service';
@@ -31,6 +32,12 @@ export class MatchEventsController {
   @Roles(...resultEntryRoles)
   update(@Param('id') id: string, @Body() dto: UpdateMatchEventDto, @Req() request: AuthenticatedRequest) {
     return this.matchEventsService.update(id, dto, request.user.sub);
+  }
+
+  @Patch('match-events/:id/assign-player')
+  @Roles(...resultEntryRoles)
+  assignPlayer(@Param('id') id: string, @Body() dto: AssignEventPlayerDto, @Req() request: AuthenticatedRequest) {
+    return this.matchEventsService.assignPlayer(id, dto, request.user.sub);
   }
 
   @Delete('match-events/:id')

@@ -112,18 +112,18 @@ export default function MatchStatisticsPage() {
           goalsConceded: entry.goalsConceded,
           cleanSheet: entry.cleanSheet
         })),
-        motmPlayerId: record.motmPlayerId
+        motmPlayerId: record.motmPlayerId || undefined
       };
       if (result.status === 'APPROVED') {
         await apiRequest(`/results/${result.id}/player-stats/correct`, { method: 'POST', body: JSON.stringify({ ...payload, reason: record.reason }) }, token);
         setMessage('Approved player statistics corrected with an audit trail.');
       } else {
         await apiRequest(`/results/${result.id}/player-stats`, { method: 'POST', body: JSON.stringify(payload) }, token);
-        setMessage('Player statistics and MOTM selection saved.');
+        setMessage(record.motmPlayerId ? 'Player statistics and MOTM selection saved.' : 'Player statistics saved.');
       }
       await refresh();
     } catch (error) {
-      setError(requestErrorMessage(error, 'Statistics could not be saved. Mark participants, select MOTM, and ensure player goals match the full-time score.'));
+      setError(requestErrorMessage(error, 'Statistics could not be saved. Mark participants and ensure player goals match the full-time score.'));
     } finally {
       setBusyId('');
     }
@@ -138,7 +138,7 @@ export default function MatchStatisticsPage() {
         <Link className="inline-flex items-center gap-2 text-sm font-semibold text-pitch-700" href="/admin/results"><ArrowLeft size={16} />Back to match results</Link>
         <p className="mt-6 text-sm font-semibold text-coral">Phase 6 · Match statistics</p>
         <h2 className="mt-2 text-3xl font-bold tracking-tight text-pitch-950">Record every participant and MOTM.</h2>
-        <p className="mt-3 max-w-3xl text-sm leading-6 text-slate-500">Saved lineup players are prefilled as participants, live events update their statistics, and minutes are calculated from starters and substitutions. Select MOTM before saving.</p>
+        <p className="mt-3 max-w-3xl text-sm leading-6 text-slate-500">Saved lineup players are prefilled as participants, live events update their statistics, and minutes are calculated from starters and substitutions. Man of the Match is optional.</p>
       </section>
       {message && <p className="rounded-xl bg-emerald-50 px-4 py-3 text-sm font-medium text-emerald-700">{message}</p>}
       {error && <p className="rounded-xl bg-red-50 px-4 py-3 text-sm font-medium text-red-700">{error}</p>}
@@ -153,11 +153,14 @@ export default function MatchStatisticsPage() {
               const editable = fixture.phase === 'FULL_TIME' && result.status !== 'SUBMITTED';
               const playersExpanded = Boolean(expandedResultIds[result.id]);
               const playedCount = record.entries.filter((entry) => entry.appeared).length;
+              const homeCount = record.entries.filter((entry) => entry.teamId === fixture.homeTeam.id).length;
+              const awayCount = record.entries.filter((entry) => entry.teamId === fixture.awayTeam.id).length;
+              const isPartialLineup = homeCount < 11 || awayCount < 11;
               const playersPanelId = `match-players-${result.id}`;
               const numberFields: Array<keyof Pick<StatEntry, 'minutesPlayed' | 'goals' | 'assists' | 'yellowCards' | 'redCards' | 'saves' | 'goalsConceded'>> = ['minutesPlayed', 'goals', 'assists', 'yellowCards', 'redCards', 'saves', 'goalsConceded'];
               return (
                 <div className="rounded-2xl border border-slate-200 p-4 sm:p-5" key={fixture.id}>
-                  <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-start"><div><div className="flex flex-wrap items-center gap-2"><span className="rounded-full bg-pitch-50 px-3 py-1 text-xs font-bold uppercase tracking-[0.12em] text-pitch-700">Match {fixture.matchNumber}</span><span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-bold text-slate-500">{result.status.replaceAll('_', ' ')}</span></div><p className="mt-4 text-sm font-bold text-pitch-950">{fixture.homeTeam.name} <span className="px-2 text-slate-300">vs</span> {fixture.awayTeam.name}</p><p className="mt-1 text-3xl font-bold text-pitch-950">{result.homeGoals} <span className="px-2 text-slate-300">—</span> {result.awayGoals}</p></div><Trophy className="text-coral" size={20} /></div>
+                  <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-start"><div><div className="flex flex-wrap items-center gap-2"><span className="rounded-full bg-pitch-50 px-3 py-1 text-xs font-bold uppercase tracking-[0.12em] text-pitch-700">Match {fixture.matchNumber}</span><span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-bold text-slate-500">{result.status.replaceAll('_', ' ')}</span>{isPartialLineup && <span className="rounded-full bg-amber-100 px-3 py-1 text-xs font-bold text-amber-800">Partial lineup</span>}</div><p className="mt-4 text-sm font-bold text-pitch-950">{fixture.homeTeam.name} <span className="px-2 text-slate-300">vs</span> {fixture.awayTeam.name}</p><p className="mt-1 text-3xl font-bold text-pitch-950">{result.homeGoals} <span className="px-2 text-slate-300">—</span> {result.awayGoals}</p></div><Trophy className="text-coral" size={20} /></div>
                   {result.status === 'SUBMITTED' && <p className="mt-4 rounded-xl bg-amber-50 px-4 py-3 text-sm text-amber-800">This result is awaiting approval; player statistics cannot be changed until review is complete.</p>}
                   {fixture.phase !== 'FULL_TIME' && <p className="mt-4 rounded-xl bg-blue-50 px-4 py-3 text-sm text-blue-700">Player statistics unlock after the match is marked full-time. Live events remain the source for in-match updates.</p>}
                   <button
@@ -202,7 +205,7 @@ export default function MatchStatisticsPage() {
                       <div className="mt-4 hidden overflow-x-auto lg:block"><table className="w-full min-w-[980px] text-left text-xs"><thead className="text-[10px] uppercase tracking-[0.12em] text-slate-400"><tr><th className="sticky left-0 bg-white pb-3 pr-3">Player</th><th className="pb-3">Played</th>{numberFields.map((field) => <th className="pb-3" key={field}>{field === 'minutesPlayed' ? 'Auto min' : field === 'yellowCards' ? 'YC' : field === 'redCards' ? 'RC' : field === 'goalsConceded' ? 'Conceded' : field}</th>)}<th className="pb-3">Clean sheet</th></tr></thead><tbody>{record.entries.map((entry) => <tr className="border-t border-slate-100" key={entry.playerId}><td className="sticky left-0 bg-white py-2.5 pr-3 font-semibold text-pitch-950">{entry.player.fullName}<span className="ml-2 text-[10px] font-normal text-slate-400">{entry.teamId === fixture.homeTeam.id ? fixture.homeTeam.name : fixture.awayTeam.name}</span></td><td className="py-2.5"><input className="h-4 w-4 accent-pitch-800" checked={entry.appeared} disabled={!editable} onChange={(event) => updateEntry(result.id, entry.playerId, 'appeared', event.target.checked)} type="checkbox" /></td>{numberFields.map((field) => <td className="py-2.5 pr-2" key={field}><input className="w-16 rounded-lg border border-slate-200 px-2 py-1.5 text-xs read-only:bg-slate-100" disabled={!editable || (field === 'minutesPlayed' && result.status !== 'APPROVED')} min="0" type="number" value={entry[field]} onChange={(event) => updateEntry(result.id, entry.playerId, field, Number(event.target.value))} /></td>)}<td className="py-2.5"><input className="h-4 w-4 accent-pitch-800" checked={entry.cleanSheet} disabled={!editable} onChange={(event) => updateEntry(result.id, entry.playerId, 'cleanSheet', event.target.checked)} type="checkbox" /></td></tr>)}</tbody></table></div>
                     </div>
                   )}
-                  <div className="mt-5 grid gap-3 border-t border-slate-100 pt-5 sm:grid-cols-2"><label className="text-xs font-bold uppercase tracking-[0.12em] text-slate-400">Man of the Match<select className="mt-2 min-h-[44px] w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-medium normal-case tracking-normal text-slate-700" disabled={!editable} value={record.motmPlayerId} onChange={(event) => updateRecord(result.id, { motmPlayerId: event.target.value })}><option value="">Select participating player</option>{record.entries.filter((entry) => entry.appeared).map((entry) => <option key={entry.playerId} value={entry.playerId}>{entry.player.fullName}</option>)}</select></label>{result.status === 'APPROVED' && <label className="text-xs font-bold uppercase tracking-[0.12em] text-slate-400">Correction reason<input className="mt-2 min-h-[44px] w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm normal-case tracking-normal text-slate-700" value={record.reason} onChange={(event) => updateRecord(result.id, { reason: event.target.value })} placeholder="Explain the correction" /></label>}</div>
+                  <div className="mt-5 grid gap-3 border-t border-slate-100 pt-5 sm:grid-cols-2"><label className="text-xs font-bold uppercase tracking-[0.12em] text-slate-400">Man of the Match (optional)<select className="mt-2 min-h-[44px] w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-medium normal-case tracking-normal text-slate-700" disabled={!editable} value={record.motmPlayerId} onChange={(event) => updateRecord(result.id, { motmPlayerId: event.target.value })}><option value="">No MOTM selected</option>{record.entries.filter((entry) => entry.appeared).map((entry) => <option key={entry.playerId} value={entry.playerId}>{entry.player.fullName}</option>)}</select></label>{result.status === 'APPROVED' && <label className="text-xs font-bold uppercase tracking-[0.12em] text-slate-400">Correction reason<input className="mt-2 min-h-[44px] w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm normal-case tracking-normal text-slate-700" value={record.reason} onChange={(event) => updateRecord(result.id, { reason: event.target.value })} placeholder="Explain the correction" /></label>}</div>
                   <button className="mt-5 inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-pitch-900 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-50 sm:w-auto" disabled={!editable || busyId === result.id || (result.status === 'APPROVED' && !record.reason.trim())} onClick={() => void save(record)} type="button"><Save size={16} />{result.status === 'APPROVED' ? 'Correct statistics' : 'Save statistics'}</button>
                 </div>
               );

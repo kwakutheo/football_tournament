@@ -2,6 +2,7 @@ import { BadRequestException, ConflictException, Injectable, NotFoundException }
 import { FixtureStatus, LineupRole, MatchPhase, Prisma } from '@prisma/client';
 import { PrismaService } from '../database/prisma.service';
 import { SaveLineupDto } from './dto/save-lineup.dto';
+import { StartFixtureDto } from './dto/start-fixture.dto';
 import { UpdateFixtureDto } from './dto/update-fixture.dto';
 import { buildOfficialFixtures } from './fixture.rules';
 import { PlayerStatisticsService } from '../players/player-statistics.service';
@@ -152,21 +153,84 @@ export class FixturesService {
     return fixture;
   }
 
-  async saveLineup(fixtureId: string, dto: SaveLineupDto, userId: string) {
-    const fixture = await this.prisma.fixture.findUnique({ where: { id: fixtureId }, include: { homeTeam: true, awayTeam: true } });
+  async previousLineup(fixtureId: string, teamId: string) {
+    const fixture = await this.prisma.fixture.findUnique({ where: { id: fixtureId } });
     if (!fixture) {
       throw new NotFoundException('Fixture not found');
     }
-    if (fixture.status !== FixtureStatus.SCHEDULED && fixture.status !== FixtureStatus.POSTPONED) {
-      throw new ConflictException('The lineup cannot be changed after the match has started');
+    if (teamId !== fixture.homeTeamId && teamId !== fixture.awayTeamId) {
+      throw new BadRequestException('Team does not belong to this fixture');
     }
+    const previousFixture = await this.prisma.fixture.findFirst({
+      where: {
+        id: { not: fixtureId },
+        competitionId: fixture.competitionId,
+        OR: [{ homeTeamId: teamId }, { awayTeamId: teamId }],
+        lineups: { some: { teamId } }
+      },
+      orderBy: [{ matchNumber: 'desc' }],
+      include: {
+        lineups: { where: { teamId } }
+      }
+    });
+    if (!previousFixture) {
+      return { sourceFixture: null, entries: [] };
+    }
+    const activeRegistrations = await this.prisma.playerRegistration.findMany({
+      where: { competitionId: fixture.competitionId, teamId, status: 'ACTIVE' },
+      select: { playerId: true }
+    });
+    const activeIds = new Set(activeRegistrations.map((registration) => registration.playerId));
+    const entries = previousFixture.lineups
+      .filter((lineup) => activeIds.has(lineup.playerId))
+      .map((lineup) => ({
+        playerId: lineup.playerId,
+        teamId: lineup.teamId,
+        role: lineup.role,
+        isCaptain: lineup.isCaptain,
+        isGoalkeeper: lineup.isGoalkeeper,
+        shirtNumber: lineup.shirtNumber ?? undefined
+      }));
+    return {
+      sourceFixture: {
+        id: previousFixture.id,
+        matchNumber: previousFixture.matchNumber,
+        matchDate: previousFixture.matchDate
+      },
+      entries
+    };
+  }
+
+  async saveLineup(fixtureId: string, dto: SaveLineupDto, userId: string) {
+    const fixture = await this.prisma.fixture.findUnique({
+      where: { id: fixtureId },
+      include: { homeTeam: true, awayTeam: true, result: true, events: true }
+    });
+    if (!fixture) {
+      throw new NotFoundException('Fixture not found');
+    }
+    if (fixture.status === FixtureStatus.COMPLETED || fixture.status === FixtureStatus.CANCELLED) {
+      throw new ConflictException('The lineup cannot be changed for a completed or cancelled fixture');
+    }
+    if (fixture.result?.status === 'SUBMITTED' || fixture.result?.status === 'APPROVED') {
+      throw new ConflictException('The lineup cannot be changed after the result has been submitted');
+    }
+    const validTeams = new Map([
+      [fixture.homeTeamId, fixture.homeTeam],
+      [fixture.awayTeamId, fixture.awayTeam]
+    ]);
+    if (dto.teamId && !validTeams.has(dto.teamId)) {
+      throw new BadRequestException('Selected team does not belong to this fixture');
+    }
+    const targetTeams = dto.teamId ? [validTeams.get(dto.teamId)!] : [fixture.homeTeam, fixture.awayTeam];
+    const targetTeamIds = new Set(targetTeams.map((team) => team.id));
+
     const playerIds = dto.entries.map((entry) => entry.playerId);
     if (new Set(playerIds).size !== playerIds.length) {
       throw new BadRequestException('A player can only appear once in a match lineup');
     }
-    const teamIds = new Set([fixture.homeTeamId, fixture.awayTeamId]);
-    if (dto.entries.some((entry) => !teamIds.has(entry.teamId))) {
-      throw new BadRequestException('Lineup players must belong to one of the participating teams');
+    if (dto.entries.some((entry) => !targetTeamIds.has(entry.teamId))) {
+      throw new BadRequestException(dto.teamId ? 'Every lineup entry must belong to the selected team' : 'Lineup players must belong to one of the participating teams');
     }
     const shirtNumbersByTeam = new Map<string, Set<number>>();
     for (const entry of dto.entries) {
@@ -193,15 +257,24 @@ export class FixturesService {
     if ([...starterCounts.values()].some((count) => count > 11)) {
       throw new BadRequestException('A team lineup cannot have more than eleven starters');
     }
-    for (const team of [fixture.homeTeam, fixture.awayTeam]) {
+    for (const team of targetTeams) {
       const teamEntries = dto.entries.filter((entry) => entry.teamId === team.id);
       const starters = teamEntries.filter((entry) => entry.role === LineupRole.STARTER);
-      if (starters.length !== 11) {
-        throw new BadRequestException(`${team.name} must have exactly eleven starters before the lineup can be saved`);
-      }
       const startingGoalkeepers = starters.filter((entry) => entry.isGoalkeeper);
-      if (startingGoalkeepers.length !== 1) {
-        throw new BadRequestException(`${team.name} must have exactly one designated starting goalkeeper before the lineup can be saved`);
+      if (startingGoalkeepers.length > 1) {
+        throw new BadRequestException(`${team.name} can only have one designated starting goalkeeper`);
+      }
+    }
+    const submittedPlayerIdSet = new Set(playerIds);
+    const referencedEventPlayerIds = new Set<string>();
+    for (const event of fixture.events) {
+      if (!targetTeamIds.has(event.teamId)) continue;
+      if (event.playerId) referencedEventPlayerIds.add(event.playerId);
+      if (event.relatedPlayerId) referencedEventPlayerIds.add(event.relatedPlayerId);
+    }
+    for (const referencedId of referencedEventPlayerIds) {
+      if (!submittedPlayerIdSet.has(referencedId)) {
+        throw new ConflictException('A player referenced by a recorded match event cannot be removed from the lineup');
       }
     }
     const registrations = await this.prisma.playerRegistration.findMany({
@@ -212,9 +285,11 @@ export class FixturesService {
       throw new BadRequestException('Every lineup player must be actively registered to the selected team');
     }
 
+    const lateEntry = fixture.phase !== MatchPhase.NOT_STARTED;
     await this.prisma.$transaction(async (transaction) => {
-      const previous = await transaction.matchLineup.findMany({ where: { fixtureId } });
-      await transaction.matchLineup.deleteMany({ where: { fixtureId } });
+      const deleteWhere: Prisma.MatchLineupWhereInput = dto.teamId ? { fixtureId, teamId: dto.teamId } : { fixtureId };
+      const previous = await transaction.matchLineup.findMany({ where: deleteWhere });
+      await transaction.matchLineup.deleteMany({ where: deleteWhere });
       await transaction.matchLineup.createMany({
         data: dto.entries.map((entry) => ({
           fixtureId,
@@ -227,22 +302,38 @@ export class FixturesService {
           createdById: userId
         }))
       });
-      const current = await transaction.matchLineup.findMany({ where: { fixtureId } });
+      if (lateEntry) {
+        await transaction.playerMatchStat.deleteMany({
+          where: {
+            fixtureId,
+            teamId: { in: [...targetTeamIds] },
+            playerId: { notIn: playerIds }
+          }
+        });
+        await this.playerStatisticsService.rebuildLiveStats(transaction, fixtureId);
+        await this.playerStatisticsService.rebuildAutomaticMinutes(
+          transaction,
+          fixtureId,
+          fixture.phase === MatchPhase.FULL_TIME ? MATCH_TOTAL_MINUTES : undefined
+        );
+      }
+      const current = await transaction.matchLineup.findMany({ where: deleteWhere });
       await transaction.auditLog.create({
         data: {
           userId,
-          action: 'LINEUP_SAVED',
+          action: lateEntry ? 'LATE_LINEUP_SAVED' : 'LINEUP_SAVED',
           entityType: 'FIXTURE',
           entityId: fixtureId,
           oldValues: previous as unknown as Prisma.InputJsonValue,
-          newValues: current as unknown as Prisma.InputJsonValue
+          newValues: { teamId: dto.teamId ?? null, lateEntry, entries: current } as unknown as Prisma.InputJsonValue
         }
       });
-    });
+    }, { maxWait: 10000, timeout: 20000 });
     return this.matchday(fixtureId);
   }
 
-  async start(fixtureId: string, userId: string) {
+  async start(fixtureId: string, userId: string, dto?: StartFixtureDto) {
+    const allowWithoutLineups = Boolean(dto?.allowWithoutLineups);
     const fixture = await this.prisma.fixture.findUnique({ where: { id: fixtureId }, include: { lineups: true, result: true } });
     if (!fixture) {
       throw new NotFoundException('Fixture not found');
@@ -253,16 +344,18 @@ export class FixturesService {
     if (fixture.phase !== MatchPhase.NOT_STARTED) {
       throw new ConflictException('This fixture has already entered matchday operations');
     }
-    if (fixture.lineups.length === 0) {
-      throw new ConflictException('Save the match-day lineups before starting the match');
-    }
-    for (const teamId of [fixture.homeTeamId, fixture.awayTeamId]) {
-      const teamLineups = fixture.lineups.filter((lineup) => lineup.teamId === teamId);
-      if (teamLineups.filter((lineup) => lineup.role === LineupRole.STARTER).length !== 11) {
-        throw new ConflictException('Each team must have exactly eleven starters before the match can start');
+    if (!allowWithoutLineups) {
+      if (fixture.lineups.length === 0) {
+        throw new ConflictException('Save the match-day lineups before starting the match, or use Start without lineups.');
       }
-      if (teamLineups.filter((lineup) => lineup.role === LineupRole.STARTER && lineup.isGoalkeeper).length !== 1) {
-        throw new ConflictException('Each team must have exactly one designated starting goalkeeper before the match can start');
+      for (const teamId of [fixture.homeTeamId, fixture.awayTeamId]) {
+        const teamLineups = fixture.lineups.filter((lineup) => lineup.teamId === teamId);
+        if (teamLineups.filter((lineup) => lineup.role === LineupRole.STARTER).length !== 11) {
+          throw new ConflictException('Each team must have exactly eleven starters before the match can start');
+        }
+        if (teamLineups.filter((lineup) => lineup.role === LineupRole.STARTER && lineup.isGoalkeeper).length !== 1) {
+          throw new ConflictException('Each team must have exactly one designated starting goalkeeper before the match can start');
+        }
       }
     }
     const startedAt = new Date();
@@ -271,26 +364,28 @@ export class FixturesService {
       if (!fixture.result) {
         await transaction.matchResult.create({ data: { fixtureId, homeGoals: 0, awayGoals: 0 } });
       }
-      await transaction.playerMatchStat.createMany({
-        data: fixture.lineups.map((lineup) => ({
-          fixtureId,
-          playerId: lineup.playerId,
-          teamId: lineup.teamId,
-          appeared: lineup.role === LineupRole.STARTER
-        })),
-        skipDuplicates: true
-      });
+      if (fixture.lineups.length > 0) {
+        await transaction.playerMatchStat.createMany({
+          data: fixture.lineups.map((lineup) => ({
+            fixtureId,
+            playerId: lineup.playerId,
+            teamId: lineup.teamId,
+            appeared: lineup.role === LineupRole.STARTER
+          })),
+          skipDuplicates: true
+        });
+      }
       await transaction.auditLog.create({
         data: {
           userId,
-          action: 'MATCH_STARTED',
+          action: allowWithoutLineups ? 'MATCH_STARTED_WITHOUT_LINEUPS' : 'MATCH_STARTED',
           entityType: 'FIXTURE',
           entityId: fixtureId,
           oldValues: { status: fixture.status, phase: fixture.phase },
-          newValues: { status: FixtureStatus.IN_PROGRESS, phase: MatchPhase.FIRST_HALF }
+          newValues: { status: FixtureStatus.IN_PROGRESS, phase: MatchPhase.FIRST_HALF, allowWithoutLineups }
         }
       });
-    });
+    }, { maxWait: 10000, timeout: 20000 });
     return this.matchday(fixtureId);
   }
 

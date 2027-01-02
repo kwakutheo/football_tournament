@@ -7,6 +7,7 @@ import { RolesGuard } from '../auth/roles.guard';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { UpdateFixtureDto } from './dto/update-fixture.dto';
 import { SaveLineupDto } from './dto/save-lineup.dto';
+import { StartFixtureDto } from './dto/start-fixture.dto';
 import { FixturesService } from './fixtures.service';
 
 @ApiTags('Fixtures')
@@ -44,6 +45,12 @@ export class FixturesController {
     return this.fixturesService.matchday(id);
   }
 
+  @Get('fixtures/:id/previous-lineup/:teamId')
+  @Roles(...resultEntryRoles)
+  previousLineup(@Param('id') id: string, @Param('teamId') teamId: string) {
+    return this.fixturesService.previousLineup(id, teamId);
+  }
+
   @Post('fixtures/:id/lineup')
   @Roles(...resultEntryRoles)
   saveLineup(@Param('id') id: string, @Body() dto: SaveLineupDto, @Req() request: AuthenticatedRequest) {
@@ -52,8 +59,8 @@ export class FixturesController {
 
   @Post('fixtures/:id/start')
   @Roles(...resultEntryRoles)
-  start(@Param('id') id: string, @Req() request: AuthenticatedRequest) {
-    return this.fixturesService.start(id, request.user.sub);
+  start(@Param('id') id: string, @Body() dto: StartFixtureDto | undefined, @Req() request: AuthenticatedRequest) {
+    return this.fixturesService.start(id, request.user.sub, dto);
   }
 
   @Post('fixtures/:id/half-time')

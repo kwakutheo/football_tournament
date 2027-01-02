@@ -1,5 +1,5 @@
 import { Type } from 'class-transformer';
-import { ArrayMinSize, IsArray, IsString, MinLength, ValidateNested } from 'class-validator';
+import { ArrayMinSize, IsArray, IsOptional, IsString, ValidateNested } from 'class-validator';
 import { MatchStatEntryDto } from './match-stat-entry.dto';
 
 export class SavePlayerStatsDto {
@@ -9,7 +9,7 @@ export class SavePlayerStatsDto {
   @Type(() => MatchStatEntryDto)
   entries!: MatchStatEntryDto[];
 
+  @IsOptional()
   @IsString()
-  @MinLength(1)
-  motmPlayerId!: string;
+  motmPlayerId?: string;
 }

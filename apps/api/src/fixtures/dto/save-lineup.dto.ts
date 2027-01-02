@@ -1,8 +1,12 @@
 import { Type } from 'class-transformer';
-import { ArrayMinSize, IsArray, ValidateNested } from 'class-validator';
+import { ArrayMinSize, IsArray, IsOptional, IsString, ValidateNested } from 'class-validator';
 import { LineupEntryDto } from './lineup-entry.dto';
 
 export class SaveLineupDto {
+  @IsOptional()
+  @IsString()
+  teamId?: string;
+
   @IsArray()
   @ArrayMinSize(1)
   @ValidateNested({ each: true })

@@ -1,4 +1,4 @@
-import { IsInt, IsOptional, IsString, Max, MaxLength, Min, MinLength } from 'class-validator';
+import { IsInt, IsOptional, IsString, Max, MaxLength, Min } from 'class-validator';
 
 export class UpdateResultDto {
   @IsOptional()
@@ -15,7 +15,6 @@ export class UpdateResultDto {
 
   @IsOptional()
   @IsString()
-  @MinLength(2)
   @MaxLength(120)
   referee?: string | null;
 

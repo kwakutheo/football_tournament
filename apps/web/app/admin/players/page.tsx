@@ -416,7 +416,7 @@ export default function PlayersPage() {
         </section>
         <section className="grid gap-6 xl:grid-cols-[1.1fr_0.9fr]">
           <div className="min-w-0 rounded-2xl border border-slate-200/80 bg-white p-4 shadow-soft sm:p-6">
-            <div className="flex items-center gap-3 border-b border-slate-100 pb-4 sm:pb-5"><Award className="shrink-0 text-coral" size={20} /><div className="min-w-0"><h3 className="font-bold text-pitch-950">Confirmed player statistics</h3><p className="mt-1 text-xs text-slate-500">Only approved results and confirmed MOTM selections count.</p></div></div>
+            <div className="flex items-center gap-3 border-b border-slate-100 pb-4 sm:pb-5"><Award className="shrink-0 text-coral" size={20} /><div className="min-w-0"><h3 className="font-bold text-pitch-950">Confirmed player statistics</h3><p className="mt-1 text-xs text-slate-500">Includes approved results; confirmed MOTM awards count when selected.</p></div></div>
             {statistics.length === 0 ? (
               <p className="py-5 text-sm text-slate-400">No confirmed statistics yet.</p>
             ) : (

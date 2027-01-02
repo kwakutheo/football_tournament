@@ -1,5 +1,5 @@
 import { MatchEventType } from '@prisma/client';
-import { IsEnum, IsInt, IsOptional, IsString, Max, Min } from 'class-validator';
+import { IsEnum, IsInt, IsOptional, IsString, Max, MaxLength, Min } from 'class-validator';
 
 export class CreateMatchEventDto {
   @IsEnum(MatchEventType)
@@ -15,6 +15,16 @@ export class CreateMatchEventDto {
   @IsOptional()
   @IsString()
   relatedPlayerId?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(120)
+  unlistedPlayerName?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(120)
+  unlistedRelatedPlayerName?: string;
 
   @IsInt()
   @Min(1)

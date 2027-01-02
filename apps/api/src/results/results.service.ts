@@ -1,11 +1,14 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { MatchPhase, Prisma } from '@prisma/client';
 import { PrismaService } from '../database/prisma.service';
+import { ApproveResultDto } from './dto/approve-result.dto';
 import { CorrectResultDto } from './dto/correct-result.dto';
 import { CreateResultDto } from './dto/create-result.dto';
 import { RejectResultDto } from './dto/reject-result.dto';
+import { SubmitResultDto } from './dto/submit-result.dto';
 import { UpdateResultDto } from './dto/update-result.dto';
 import { PlayerStatisticsService } from '../players/player-statistics.service';
+import { administratorRoles } from '../auth/roles.constants';
 
 const resultInclude = {
   fixture: {
@@ -42,10 +45,7 @@ export class ResultsService {
     if (fixture.result) {
       throw new ConflictException('This fixture already has a result record');
     }
-    const referee = dto.referee.trim();
-    if (referee.length < 2) {
-      throw new BadRequestException('The referee name must contain at least 2 characters');
-    }
+    const referee = dto.referee?.trim() || null;
 
     return this.prisma.$transaction(async (transaction) => {
       const result = await transaction.matchResult.create({
@@ -119,7 +119,7 @@ export class ResultsService {
     });
   }
 
-  async submit(resultId: string, userId: string) {
+  async submit(resultId: string, userId: string, userRoles: string[] = [], dto?: SubmitResultDto) {
     const existing = await this.getResult(resultId);
     if (!['NOT_SUBMITTED', 'REJECTED'].includes(existing.status)) {
       throw new ConflictException('Only new or rejected results can be submitted');
@@ -127,10 +127,23 @@ export class ResultsService {
     if (existing.fixture.phase !== MatchPhase.FULL_TIME) {
       throw new ConflictException('The match must reach full-time before the result can be submitted');
     }
-    this.ensureResultComplete(existing);
-    await this.playerStatisticsService.ensureComplete(existing.id, existing.homeGoals, existing.awayGoals);
     if (existing.fixture.status === 'CANCELLED') {
       throw new ConflictException('A result cannot be submitted for a cancelled fixture');
+    }
+    this.ensureResultComplete(existing);
+
+    const allowIncompleteStats = Boolean(dto?.allowIncompleteStats);
+    const overrideReason = dto?.overrideReason?.trim() || undefined;
+    if (allowIncompleteStats) {
+      const isAdmin = userRoles.some((role) => (administratorRoles as readonly string[]).includes(role));
+      if (!isAdmin) {
+        throw new BadRequestException('Only administrators can submit results with incomplete lineups or player statistics');
+      }
+      if (!overrideReason || overrideReason.length < 2) {
+        throw new BadRequestException('Provide an override reason (at least 2 characters) when submitting with incomplete stats');
+      }
+    } else {
+      await this.playerStatisticsService.ensureComplete(existing.id, existing.homeGoals, existing.awayGoals);
     }
 
     return this.prisma.$transaction(async (transaction) => {
@@ -141,20 +154,22 @@ export class ResultsService {
           submittedById: userId,
           submittedAt: new Date(),
           approvedById: null,
-          approvedAt: null
+          approvedAt: null,
+          ...(allowIncompleteStats ? { statsOverrideReason: overrideReason, statsOverriddenById: userId } : {})
         },
         include: resultInclude
       });
       await transaction.fixture.update({ where: { id: existing.fixtureId }, data: { status: 'AWAITING_RESULT' } });
       const previousData = this.snapshot(existing);
       const newData = this.snapshot(submitted);
-      await this.recordHistory(transaction, resultId, 'SUBMITTED', previousData, newData, userId);
+      await this.recordHistory(transaction, resultId, allowIncompleteStats ? 'SUBMITTED_WITH_OVERRIDE' : 'SUBMITTED', previousData, newData, userId, overrideReason);
       await transaction.auditLog.create({
         data: {
           userId,
-          action: 'RESULT_SUBMITTED',
+          action: allowIncompleteStats ? 'RESULT_SUBMITTED_WITH_OVERRIDE' : 'RESULT_SUBMITTED',
           entityType: 'MATCH_RESULT',
           entityId: resultId,
+          reason: overrideReason,
           oldValues: previousData,
           newValues: newData
         }
@@ -163,37 +178,57 @@ export class ResultsService {
     });
   }
 
-  async approve(resultId: string, userId: string) {
+  async approve(resultId: string, userId: string, dto?: ApproveResultDto) {
     const existing = await this.getResult(resultId);
     if (existing.status !== 'SUBMITTED') {
       throw new ConflictException('Only submitted results can be approved');
     }
     this.ensureResultComplete(existing);
-    await this.playerStatisticsService.ensureComplete(existing.id, existing.homeGoals, existing.awayGoals);
+
+    const overrideIncompleteStats = Boolean(dto?.overrideIncompleteStats);
+    const overrideReason = dto?.overrideReason?.trim() || undefined;
+    let usedOverride = false;
+    try {
+      await this.playerStatisticsService.ensureComplete(existing.id, existing.homeGoals, existing.awayGoals);
+    } catch (error) {
+      if (!(error instanceof BadRequestException) || !overrideIncompleteStats) {
+        throw error;
+      }
+      if (!overrideReason || overrideReason.length < 2) {
+        throw new BadRequestException('Provide an override reason (at least 2 characters) to approve with incomplete lineups or player statistics');
+      }
+      usedOverride = true;
+    }
 
     return this.prisma.$transaction(async (transaction) => {
       const approved = await transaction.matchResult.update({
         where: { id: resultId },
-        data: { status: 'APPROVED', approvedById: userId, approvedAt: new Date() },
+        data: {
+          status: 'APPROVED',
+          approvedById: userId,
+          approvedAt: new Date(),
+          ...(usedOverride ? { statsOverrideReason: overrideReason, statsOverriddenById: userId } : {})
+        },
         include: resultInclude
       });
       await transaction.fixture.update({ where: { id: existing.fixtureId }, data: { status: 'COMPLETED' } });
-      await this.playerStatisticsService.confirmMotm(transaction, existing.fixtureId, userId);
+      await this.playerStatisticsService.confirmMotm(transaction, existing.fixtureId, userId, usedOverride);
       const previousData = this.snapshot(existing);
       const newData = this.snapshot(approved);
-      await this.recordHistory(transaction, resultId, 'APPROVED', previousData, newData, userId);
+      await this.recordHistory(transaction, resultId, usedOverride ? 'APPROVED_WITH_OVERRIDE' : 'APPROVED', previousData, newData, userId, usedOverride ? overrideReason : undefined);
       await transaction.auditLog.create({
         data: {
           userId,
-          action: 'RESULT_APPROVED',
+          action: usedOverride ? 'RESULT_APPROVED_WITH_OVERRIDE' : 'RESULT_APPROVED',
           entityType: 'MATCH_RESULT',
           entityId: resultId,
+          reason: usedOverride ? overrideReason : undefined,
           oldValues: previousData,
           newValues: newData
         }
       });
       return approved;
-    });
+    }, { maxWait: 10000, timeout: 20000 });
   }
 
   async reject(resultId: string, dto: RejectResultDto, userId: string) {
@@ -235,10 +270,10 @@ export class ResultsService {
     if (existing.status !== 'APPROVED') {
       throw new ConflictException('Only approved results can use the correction workflow');
     }
-    const referee = dto.referee.trim();
+    const referee = dto.referee?.trim() || null;
     const reason = dto.reason.trim();
-    if (referee.length < 2 || reason.length < 2) {
-      throw new BadRequestException('The referee name and correction reason must each contain at least 2 characters');
+    if (reason.length < 2) {
+      throw new BadRequestException('A correction reason must contain at least 2 characters');
     }
 
     return this.prisma.$transaction(async (transaction) => {
@@ -248,8 +283,8 @@ export class ResultsService {
           homeGoals: dto.homeGoals,
           awayGoals: dto.awayGoals,
           referee,
-          assistantReferees: dto.assistantReferees.trim() || null,
-          remarks: dto.remarks.trim() || null,
+          assistantReferees: dto.assistantReferees?.trim() || null,
+          remarks: dto.remarks?.trim() || null,
           status: 'APPROVED',
           approvedById: userId,
           approvedAt: new Date()
@@ -291,9 +326,9 @@ export class ResultsService {
     return result;
   }
 
-  private ensureResultComplete(result: { homeGoals: number | null; awayGoals: number | null; referee: string | null }): void {
-    if (result.homeGoals === null || result.awayGoals === null || !result.referee?.trim()) {
-      throw new BadRequestException('Home goals, away goals, and referee are required before submission');
+  private ensureResultComplete(result: { homeGoals: number | null; awayGoals: number | null }): void {
+    if (result.homeGoals === null || result.awayGoals === null) {
+      throw new BadRequestException('Home goals and away goals are required before submission');
     }
   }
 
