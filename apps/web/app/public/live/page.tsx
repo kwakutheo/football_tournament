@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { Activity, Radio } from 'lucide-react';
+import { Activity, Home, Radio } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { apiRequest } from '../../../lib/api-client';
 import { PublicHeader } from '../../../components/public-header';
@@ -71,7 +71,7 @@ export default function PublicLivePage() {
         {loading ? (
           <p className="mt-6 rounded-2xl border border-slate-200 bg-white p-6 text-sm text-slate-500">Loading live matches…</p>
         ) : error && matches.length === 0 ? (
-          <section className="mt-6 rounded-2xl border border-red-100 bg-red-50 p-6 text-center text-sm text-red-700 sm:p-8">{error}</section>
+          <p className="mt-6 rounded-2xl border border-red-100 bg-red-50 p-6 text-sm text-red-700">{error}</p>
         ) : matches.length === 0 ? (
           <section className="mt-6 rounded-2xl border border-slate-200 bg-white p-6 text-center sm:p-8">
             <Activity className="mx-auto text-coral" size={24} />
@@ -117,6 +117,12 @@ export default function PublicLivePage() {
             ))}
           </section>
         )}
+        <div className="mt-6 flex justify-center sm:justify-start">
+          <Link className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-pitch-900 px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-pitch-800" href="/">
+            <Home size={16} />
+            Go home
+          </Link>
+        </div>
       </div>
     </main>
   );

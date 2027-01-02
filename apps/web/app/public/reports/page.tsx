@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { Download, Printer } from 'lucide-react';
+import { Download, Home, Printer } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { apiRequest, getApiBaseUrl, getPublicTournamentId } from '../../../lib/api-client';
 import { PublicHeader } from '../../../components/public-header';
@@ -49,6 +49,12 @@ export default function PublicReportsPage() {
           <a className="rounded-2xl border border-slate-200 bg-white p-5 shadow-soft transition hover:border-coral sm:p-6" download href={reportUrl('standings')}><Download className="text-coral" size={22} /><h2 className="mt-4 text-lg font-bold text-pitch-950 sm:mt-5 sm:text-xl">League tables</h2><p className="mt-2 text-sm leading-6 text-slate-500">Junior and senior tables calculated from approved match results.</p><span className="mt-4 inline-block text-sm font-bold text-pitch-700 sm:mt-5">Download tables</span></a>
         </section>}
         <p className="mt-6 text-xs leading-5 text-slate-400">For a PDF copy, choose “Print” and then “Save as PDF” in your browser.</p>
+        <div className="mt-6 flex justify-center sm:justify-start print:hidden">
+          <Link className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-pitch-900 px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-pitch-800" href="/">
+            <Home size={16} />
+            Go home
+          </Link>
+        </div>
       </div>
     </main>
   );

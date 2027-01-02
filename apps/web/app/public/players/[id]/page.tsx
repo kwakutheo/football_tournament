@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { Award, Medal, Trophy } from 'lucide-react';
+import { Award, Home, Medal, Trophy } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useParams } from 'next/navigation';
 import { apiRequest } from '../../../../lib/api-client';
@@ -75,6 +75,12 @@ export default function PublicPlayerPage() {
           <div className="rounded-2xl bg-coral p-5 text-pitch-950 sm:p-6"><Award size={20} /><p className="mt-4 text-xs font-bold uppercase tracking-[0.16em] text-pitch-900/60 sm:mt-5">Committee awards</p><div className="mt-4 space-y-3">{player.awards.map((award) => <div className="rounded-xl bg-white/55 p-3" key={`${award.competition.id}-${award.awardType}`}><p className="font-bold">{awardLabels[award.awardType]} · {award.competition.code}</p><p className="mt-1 text-xs text-pitch-900/65">{award.decisionReason}</p></div>)}{player.awards.length === 0 && <p className="text-sm text-pitch-900/65">No committee award has been decided yet.</p>}</div></div>
           <div className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6"><Medal className="text-coral" size={20} /><p className="mt-4 text-xs font-bold uppercase tracking-[0.16em] text-coral sm:mt-5">MOTM history</p><div className="mt-4 space-y-3">{player.motmAwards.map((award) => <div className="rounded-xl bg-slate-50 p-3" key={award.id}><p className="font-bold text-pitch-950">Match {award.fixture.matchNumber}</p><p className="mt-1 text-xs text-slate-500">{award.fixture.competition.name}</p></div>)}{player.motmAwards.length === 0 && <p className="text-sm text-slate-400">No confirmed MOTM selections yet.</p>}</div></div>
         </section>
+        <div className="mt-6 flex justify-center sm:justify-start">
+          <Link className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-pitch-900 px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-pitch-800" href="/">
+            <Home size={16} />
+            Go home
+          </Link>
+        </div>
       </div>
     </main>
   );
