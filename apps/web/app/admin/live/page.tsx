@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { Activity, ArrowLeft, ChevronDown, CloudUpload, Copy, Pause, Play, RefreshCw, Save, Square, Trash2, UserCheck, UserPlus, WifiOff, X } from 'lucide-react';
+import { Activity, ArrowLeft, ChevronDown, CloudUpload, Copy, Flag, Pause, Play, RefreshCw, Save, Square, Trash2, UserCheck, UserPlus, WifiOff, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { apiRequest, getPreferredTournamentId, getStoredAuthToken, getStoredAuthUser, OfflineQueueUnavailableError, OfflineQueuedError, StoredAuthUser } from '../../../lib/api-client';
 import { clearFailedOfflineEvents, flushOfflineEventQueue, getOfflineQueueSummary, getQueuedLiveEvents, offlineEventsSyncedEventName, offlineQueueUpdatedEventName, removeQueuedLiveEvent, retryFailedOfflineEvents, OfflineQueueSummary, QueuedLiveEvent } from '../../../lib/offline-event-queue';
@@ -110,6 +110,9 @@ export default function LiveMatchdayPage() {
     notes: ''
   });
   const [confirmQuickStart, setConfirmQuickStart] = useState(false);
+  const [forfeitPanelOpen, setForfeitPanelOpen] = useState(false);
+  const [forfeitTeamId, setForfeitTeamId] = useState('');
+  const [forfeitReason, setForfeitReason] = useState('');
   const [quickAddOpen, setQuickAddOpen] = useState<Record<string, boolean>>({});
   const [quickAddDraft, setQuickAddDraft] = useState<Record<string, { fullName: string; isOutsideOtwetiri: boolean }>>({});
   const [assigningEventId, setAssigningEventId] = useState<string | null>(null);
@@ -243,6 +246,9 @@ export default function LiveMatchdayPage() {
     setRoster(players);
     setLineupDraft(nextDraft);
     setConfirmQuickStart(false);
+    setForfeitPanelOpen(false);
+    setForfeitTeamId(detail.awayTeam.id);
+    setForfeitReason('');
     setAssigningEventId(null);
     setEventDraft((current) => {
       const validTeamIds = new Set([detail.homeTeam.id, detail.awayTeam.id]);
@@ -535,6 +541,34 @@ export default function LiveMatchdayPage() {
     } catch (error) { setError(error instanceof Error ? error.message : 'The match phase could not be changed.'); } finally { setBusy(false); }
   }
 
+  async function recordForfeit(): Promise<void> {
+    const token = getStoredAuthToken();
+    const targetTeamId = forfeitTeamId || matchday?.awayTeam.id;
+    const trimmedReason = forfeitReason.trim();
+    if (!token || !selectedFixtureId || !isAdmin || !matchday || !targetTeamId) return;
+    if (trimmedReason.length < 2) {
+      setError('Enter a forfeit reason (at least 2 characters).');
+      return;
+    }
+    setBusy(true); setMessage(''); setError('');
+    try {
+      await apiRequest(`/fixtures/${selectedFixtureId}/forfeit`, {
+        method: 'POST',
+        body: JSON.stringify({ forfeitedTeamId: targetTeamId, reason: trimmedReason })
+      }, token);
+      const winner = targetTeamId === matchday.homeTeam.id ? matchday.awayTeam : matchday.homeTeam;
+      const loser = targetTeamId === matchday.homeTeam.id ? matchday.homeTeam : matchday.awayTeam;
+      setForfeitPanelOpen(false);
+      setForfeitReason('');
+      setMessage(`Forfeit recorded: ${winner.name} awarded 3 – 0 (${loser.name} forfeited). Standings updated.`);
+      await refresh();
+    } catch (requestError) {
+      setError(requestError instanceof Error ? requestError.message : 'Could not record the match forfeit.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function addEvent(): Promise<void> {
     const token = getStoredAuthToken();
     if (!token || !selectedFixtureId) return;
@@ -754,6 +788,7 @@ export default function LiveMatchdayPage() {
                     if (lineupValidation.isFull) {
                       void startMatch(false);
                     } else {
+                      setForfeitPanelOpen(false);
                       setConfirmQuickStart(true);
                     }
                   }}
@@ -765,8 +800,58 @@ export default function LiveMatchdayPage() {
               {matchday.phase === 'FIRST_HALF' && <button className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-coral px-4 py-2.5 text-sm font-bold text-pitch-950 transition disabled:opacity-50 sm:w-auto" disabled={busy} onClick={() => void changeMatchPhase('half-time', 'First half ended. Match is now at half-time.')} type="button"><Pause size={16} />End first half</button>}
               {matchday.phase === 'HALF_TIME' && <button className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-coral px-4 py-2.5 text-sm font-bold text-pitch-950 transition disabled:opacity-50 sm:w-auto" disabled={busy} onClick={() => void changeMatchPhase('second-half', 'Second half started.')} type="button"><Play size={16} />Start second half</button>}
               {matchday.phase === 'SECOND_HALF' && <button className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-coral px-4 py-2.5 text-sm font-bold text-pitch-950 transition disabled:opacity-50 sm:w-auto" disabled={busy} onClick={() => void changeMatchPhase('full-time', 'Match ended. Enter and submit the official result.')} type="button"><Square size={16} />End match</button>}
+              {isAdmin && matchday.status !== 'COMPLETED' && matchday.status !== 'CANCELLED' && matchday.result?.status !== 'APPROVED' && (
+                <button
+                  className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl border border-rose-300/60 bg-rose-500/20 px-4 py-2.5 text-sm font-bold text-rose-100 transition hover:bg-rose-500/30 disabled:opacity-40 sm:w-auto"
+                  disabled={busy}
+                  onClick={() => {
+                    setForfeitTeamId((current) => current || matchday.awayTeam.id);
+                    setConfirmQuickStart(false);
+                    setForfeitPanelOpen((open) => !open);
+                  }}
+                  type="button"
+                >
+                  <Flag size={16} />Record forfeit
+                </button>
+              )}
             </div>
           )}
+          {isAdmin && forfeitPanelOpen && matchday.status !== 'COMPLETED' && matchday.status !== 'CANCELLED' && matchday.result?.status !== 'APPROVED' && (() => {
+            const activeForfeiterId = forfeitTeamId || matchday.awayTeam.id;
+            const winner = activeForfeiterId === matchday.homeTeam.id ? matchday.awayTeam : matchday.homeTeam;
+            const loser = activeForfeiterId === matchday.homeTeam.id ? matchday.homeTeam : matchday.awayTeam;
+            return (
+              <div className="mt-4 space-y-3 rounded-xl border border-rose-300/40 bg-rose-950/50 p-4 text-sm">
+                <p className="text-xs font-bold uppercase tracking-[0.12em] text-rose-200">Record match forfeit (3 – 0 walkover)</p>
+                <div className="grid gap-2 sm:grid-cols-2">
+                  {[matchday.homeTeam, matchday.awayTeam].map((team) => (
+                    <button
+                      className={`min-h-[40px] rounded-lg border px-3 py-2 text-left text-xs font-bold transition ${activeForfeiterId === team.id ? 'border-rose-400 bg-rose-500 text-white' : 'border-white/20 bg-white/10 text-white hover:bg-white/20'}`}
+                      key={team.id}
+                      onClick={() => setForfeitTeamId(team.id)}
+                      type="button"
+                    >
+                      Forfeited by: {team.name}
+                    </button>
+                  ))}
+                </div>
+                <p className="text-xs text-rose-100">
+                  <strong>{winner.name}</strong> receives <strong>3 pts &amp; 3 goals</strong> ({activeForfeiterId === matchday.awayTeam.id ? '3 – 0' : '0 – 3'}); <strong>{loser.name}</strong> receives <strong>0 pts &amp; -3 goal difference</strong>.
+                </p>
+                <input
+                  className="min-h-[42px] w-full rounded-lg border border-white/20 bg-white px-3 py-2 text-sm text-pitch-950 outline-none"
+                  onChange={(event) => setForfeitReason(event.target.value)}
+                  placeholder="Forfeit reason (e.g. team walked off / failed to report)"
+                  type="text"
+                  value={forfeitReason}
+                />
+                <div className="flex flex-wrap gap-2">
+                  <button className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg bg-rose-500 px-3 py-1.5 text-xs font-bold text-white hover:bg-rose-600 disabled:opacity-50" disabled={busy || forfeitReason.trim().length < 2} onClick={() => void recordForfeit()} type="button"><Flag size={13} />Confirm forfeit (3 – 0)</button>
+                  <button className="inline-flex min-h-[38px] items-center rounded-lg border border-white/25 px-3 py-1.5 text-xs font-bold text-white hover:bg-white/10" disabled={busy} onClick={() => setForfeitPanelOpen(false)} type="button">Cancel</button>
+                </div>
+              </div>
+            );
+          })()}
           {canManageMatch && matchday.phase === 'NOT_STARTED' && confirmQuickStart && (
             <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-300/40 bg-amber-400/10 p-3.5 text-sm">
               <p className="text-amber-100">Not every team has 11 starters and a goalkeeper saved yet. Start the match anyway? Any name you enter during live events will be added to the lineup automatically.</p>

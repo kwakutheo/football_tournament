@@ -4,6 +4,7 @@ import { PrismaService } from '../database/prisma.service';
 import { ApproveResultDto } from './dto/approve-result.dto';
 import { CorrectResultDto } from './dto/correct-result.dto';
 import { CreateResultDto } from './dto/create-result.dto';
+import { ForfeitMatchDto } from './dto/forfeit-match.dto';
 import { RejectResultDto } from './dto/reject-result.dto';
 import { SubmitResultDto } from './dto/submit-result.dto';
 import { UpdateResultDto } from './dto/update-result.dto';
@@ -19,7 +20,8 @@ const resultInclude = {
     }
   },
   submittedBy: true,
-  approvedBy: true
+  approvedBy: true,
+  forfeitedTeam: true
 } as const;
 
 type ResultSnapshot = Prisma.InputJsonObject;
@@ -286,6 +288,9 @@ export class ResultsService {
           assistantReferees: dto.assistantReferees?.trim() || null,
           remarks: dto.remarks?.trim() || null,
           status: 'APPROVED',
+          isForfeit: false,
+          forfeitedTeamId: null,
+          forfeitReason: null,
           approvedById: userId,
           approvedAt: new Date()
         },
@@ -307,6 +312,86 @@ export class ResultsService {
       });
       return corrected;
     });
+  }
+
+  async forfeit(fixtureId: string, dto: ForfeitMatchDto, userId: string) {
+    const fixture = await this.prisma.fixture.findUnique({
+      where: { id: fixtureId },
+      include: { homeTeam: true, awayTeam: true, result: true }
+    });
+    if (!fixture) {
+      throw new NotFoundException('Fixture not found');
+    }
+    if (fixture.status === 'COMPLETED' || fixture.status === 'CANCELLED' || fixture.result?.status === 'APPROVED') {
+      throw new ConflictException('A forfeit cannot be recorded after the fixture has been completed or cancelled');
+    }
+    const forfeitedTeamId = dto.forfeitedTeamId.trim();
+    if (forfeitedTeamId !== fixture.homeTeamId && forfeitedTeamId !== fixture.awayTeamId) {
+      throw new BadRequestException('Selected forfeiting team does not belong to this fixture');
+    }
+    const reason = dto.reason.trim();
+    if (reason.length < 2) {
+      throw new BadRequestException('A forfeit reason must contain at least 2 characters');
+    }
+    const homeGoals = forfeitedTeamId === fixture.awayTeamId ? 3 : 0;
+    const awayGoals = forfeitedTeamId === fixture.homeTeamId ? 3 : 0;
+    const now = new Date();
+    const existingResult = fixture.result;
+    const previousData = existingResult ? this.snapshot(existingResult) : null;
+
+    return this.prisma.$transaction(async (transaction) => {
+      await transaction.fixture.update({
+        where: { id: fixtureId },
+        data: {
+          status: 'COMPLETED',
+          phase: MatchPhase.FULL_TIME,
+          fullTimeAt: fixture.fullTimeAt ?? now
+        }
+      });
+      const forfeited = await transaction.matchResult.upsert({
+        where: { fixtureId },
+        create: {
+          fixtureId,
+          homeGoals,
+          awayGoals,
+          status: 'APPROVED',
+          isForfeit: true,
+          forfeitedTeamId,
+          forfeitReason: reason,
+          submittedById: userId,
+          submittedAt: now,
+          approvedById: userId,
+          approvedAt: now
+        },
+        update: {
+          homeGoals,
+          awayGoals,
+          status: 'APPROVED',
+          isForfeit: true,
+          forfeitedTeamId,
+          forfeitReason: reason,
+          submittedById: existingResult?.submittedById ?? userId,
+          submittedAt: existingResult?.submittedAt ?? now,
+          approvedById: userId,
+          approvedAt: now
+        },
+        include: resultInclude
+      });
+      const newData = this.snapshot(forfeited);
+      await this.recordHistory(transaction, forfeited.id, 'FORFEITED', previousData, newData, userId, reason);
+      await transaction.auditLog.create({
+        data: {
+          userId,
+          action: 'MATCH_FORFEITED',
+          entityType: 'MATCH_RESULT',
+          entityId: forfeited.id,
+          reason,
+          oldValues: previousData ?? undefined,
+          newValues: newData
+        }
+      });
+      return forfeited;
+    }, { maxWait: 10000, timeout: 20000 });
   }
 
   async history(resultId: string) {
@@ -339,6 +424,9 @@ export class ResultsService {
     assistantReferees: string | null;
     remarks: string | null;
     status: string;
+    isForfeit?: boolean;
+    forfeitedTeamId?: string | null;
+    forfeitReason?: string | null;
   }): ResultSnapshot {
     return {
       homeGoals: result.homeGoals,
@@ -346,7 +434,10 @@ export class ResultsService {
       referee: result.referee,
       assistantReferees: result.assistantReferees,
       remarks: result.remarks,
-      status: result.status
+      status: result.status,
+      isForfeit: result.isForfeit ?? false,
+      forfeitedTeamId: result.forfeitedTeamId ?? null,
+      forfeitReason: result.forfeitReason ?? null
     };
   }
 

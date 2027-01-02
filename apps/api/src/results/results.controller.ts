@@ -8,6 +8,7 @@ import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { ApproveResultDto } from './dto/approve-result.dto';
 import { CorrectResultDto } from './dto/correct-result.dto';
 import { CreateResultDto } from './dto/create-result.dto';
+import { ForfeitMatchDto } from './dto/forfeit-match.dto';
 import { RejectResultDto } from './dto/reject-result.dto';
 import { SubmitResultDto } from './dto/submit-result.dto';
 import { UpdateResultDto } from './dto/update-result.dto';
@@ -54,6 +55,12 @@ export class ResultsController {
   @Roles(...administratorRoles)
   correct(@Param('id') id: string, @Body() dto: CorrectResultDto, @Req() request: AuthenticatedRequest) {
     return this.resultsService.correct(id, dto, request.user.sub);
+  }
+
+  @Post('fixtures/:fixtureId/forfeit')
+  @Roles(...administratorRoles)
+  forfeit(@Param('fixtureId') fixtureId: string, @Body() dto: ForfeitMatchDto, @Req() request: AuthenticatedRequest) {
+    return this.resultsService.forfeit(fixtureId, dto, request.user.sub);
   }
 
   @Get('results/:id/history')

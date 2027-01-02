@@ -44,7 +44,7 @@ export class ReportsService {
       homeGoals: fixture.result?.homeGoals,
       awayGoals: fixture.result?.awayGoals,
       referee: fixture.result?.referee,
-      resultStatus: fixture.result?.status,
+      resultStatus: fixture.result?.isForfeit ? 'FORFEIT' : fixture.result?.status,
       submittedAt: fixture.result?.submittedAt,
       approvedAt: fixture.result?.approvedAt
     })));
@@ -278,8 +278,10 @@ export class ReportsService {
             ? '—'
             : `${fixture.result!.homeGoals} – ${fixture.result!.awayGoals}`,
           fixture.awayTeam.name,
-          String(fixture.result!.status).replaceAll('_', ' '),
-          fixture.result!.referee || 'Not recorded'
+          fixture.result!.isForfeit ? 'FORFEIT' : String(fixture.result!.status).replaceAll('_', ' '),
+          fixture.result!.isForfeit
+            ? `Walkover (${fixture.result!.forfeitedTeamId === fixture.homeTeamId ? fixture.homeTeam.name : fixture.awayTeam.name})`
+            : (fixture.result!.referee || 'Not recorded')
         ])
     }));
     return this.createPdf(
